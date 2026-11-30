@@ -106,7 +106,8 @@ public sealed class Vistoria : BaseEntity
         if (Status is StatusVistoria.Realizada)
             return;
 
-        GarantirTransicao(StatusVistoria.Agendada, "marcar a vistoria como realizada");
+        GarantirTransicao(StatusVistoria.Agendada, "marcar a vistoria como realizada",
+            Status == StatusVistoria.Cancelada ? "vistoria_realizar_cancelada" : "vistoria_realizar_concluida");
         Status = StatusVistoria.Realizada;
         AtualizarDataAlteracao();
     }
@@ -116,7 +117,8 @@ public sealed class Vistoria : BaseEntity
         if (Status is StatusVistoria.Concluida)
             return;
 
-        GarantirTransicao(StatusVistoria.Realizada, "concluir a vistoria");
+        GarantirTransicao(StatusVistoria.Realizada, "concluir a vistoria",
+            Status == StatusVistoria.Cancelada ? "vistoria_conclusao_cancelada" : "vistoria_conclusao_nao_realizada");
         Status = StatusVistoria.Concluida;
         AtualizarDataAlteracao();
     }
@@ -126,17 +128,18 @@ public sealed class Vistoria : BaseEntity
         if (Status is StatusVistoria.Cancelada)
             return;
 
-        GarantirTransicao(StatusVistoria.Agendada, "cancelar a vistoria");
+        GarantirTransicao(StatusVistoria.Agendada, "cancelar a vistoria",
+            Status == StatusVistoria.Realizada ? "vistoria_cancelar_realizada" : "vistoria_cancelar_concluida");
         Status = StatusVistoria.Cancelada;
         AtualizarDataAlteracao();
     }
 
-    private void GarantirTransicao(StatusVistoria statusEsperado, string acao)
+    private void GarantirTransicao(StatusVistoria statusEsperado, string acao, string codigo)
     {
         if (Status != statusEsperado)
         {
             throw new DomainException(
-                $"Não é possível {acao}: status atual é '{Status}', esperado '{statusEsperado}'.", "vistoria_estado");
+                $"Não é possível {acao}: status atual é '{Status}', esperado '{statusEsperado}'.", codigo);
         }
     }
 }

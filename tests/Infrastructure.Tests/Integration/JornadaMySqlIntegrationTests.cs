@@ -273,6 +273,22 @@ public sealed class JornadaMySqlIntegrationTests(MySqlIntegrationFixture fixture
         }
     }
     [MySqlIntegrationFact]
+    public async Task ConclusaoComVinculoIncompativelRetornaCodigoSemMutacao()
+    {
+        var c=await Preparar();
+        var outro=IntegrationTestData.CriarUsuario();
+        await new UsuarioMySqlRepository(fixture.ConnectionFactory).AdicionarAsync(outro);
+        using var dados=new ProcessamentoPixCenario(fixture);
+        await dados.ExecutarAsync("UPDATE indicacoes SET usuario_indicado_id=@usuario WHERE id=@id",
+            ("@usuario",outro.Id.ToString()),("@id",c.Indicacao.Id.ToString()));
+
+        var antes=await Snapshot();
+        var erro=await Assert.ThrowsAsync<DomainException>(()=>Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default));
+        Assert.Equal("vistoria_conclusao_vinculo",erro.CodigoOperacional);
+        Assert.Equal(antes,await Snapshot());
+    }
+
+    [MySqlIntegrationFact]
     public async Task ValorDivergenteFalhaSemMutacao()
     {
         var c=await Preparar();using var dados=new ProcessamentoPixCenario(fixture);await dados.ExecutarAsync("UPDATE pagamentos_vistoria SET valor=valor+1 WHERE id=@id",("@id",c.Pagamento.Id.ToString()));

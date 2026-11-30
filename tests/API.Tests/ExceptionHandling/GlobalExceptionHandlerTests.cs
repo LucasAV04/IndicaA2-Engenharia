@@ -175,6 +175,23 @@ public sealed class GlobalExceptionHandlerTests
         Assert.DoesNotContain("Já existe um usuário", problema.Detail);
     }
 
+    [Theory]
+    [InlineData("realizar", "vistoria_realizar_cancelada", "Não foi possível marcar a vistoria como realizada porque ela foi cancelada. Somente vistorias agendadas podem ser marcadas como realizadas. Atualize a lista para consultar a situação.")]
+    [InlineData("realizar", "vistoria_realizar_concluida", "Não foi possível marcar a vistoria como realizada porque ela já foi concluída. Somente vistorias agendadas podem ser marcadas como realizadas. Atualize a lista para consultar a conclusão.")]
+    [InlineData("cancelar", "vistoria_cancelar_realizada", "Não foi possível cancelar a vistoria porque ela já foi realizada. Somente vistorias agendadas podem ser canceladas. Atualize a lista para consultar a situação.")]
+    [InlineData("cancelar", "vistoria_cancelar_concluida", "Não foi possível cancelar a vistoria porque ela já foi concluída. Somente vistorias agendadas podem ser canceladas. Atualize a lista para consultar a conclusão.")]
+    [InlineData("concluir", "vistoria_conclusao_vinculo", "A indicação vinculada é incompatível com a vistoria. Confira o vínculo em Indicações antes de concluir.")]
+    public async Task BloqueioDeVistoriaPreservaStatusCodigoEOrientacao(string acao, string codigo, string mensagem)
+    {
+        var context = CriarContexto();
+        context.Request.Path = "/api/vistorias/ficticia/" + acao;
+        await CriarHandler().TryHandleAsync(context, new DomainException("detalhe interno", codigo), default);
+        var problema = await LerProblemDetailsAsync(context);
+        Assert.Equal(422, context.Response.StatusCode);
+        Assert.Equal(codigo, Assert.IsType<JsonElement>(problema.Extensions["code"]).GetString());
+        Assert.Equal(mensagem, problema.Detail);
+    }
+
     private static DefaultHttpContext CriarContexto()
     {
         var context = new DefaultHttpContext();

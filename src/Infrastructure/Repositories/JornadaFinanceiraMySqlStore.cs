@@ -37,7 +37,7 @@ public sealed class JornadaFinanceiraMySqlStore(MySqlConnectionFactory factory,F
             if(await r.ReadAsync(ct))
             {
                 indicacaoId=r.ObterGuid("id"); indicador=r.ObterGuid("usuario_indicador_id"); indicacaoStatus=r.GetInt32("status");
-                if(r.ObterGuidOpcional("usuario_indicado_id")!=proprietario || indicador==proprietario) throw new DomainException("Vínculo da indicação incompatível.");
+                if(r.ObterGuidOpcional("usuario_indicado_id")!=proprietario || indicador==proprietario) throw new DomainException("Vínculo da indicação incompatível.", "vistoria_conclusao_vinculo");
             }
         }
         using var pagamento=Comando(c,t,"SELECT id,valor,status,pago_em FROM pagamentos_vistoria WHERE vistoria_id=@id FOR UPDATE",("id",vistoriaId));

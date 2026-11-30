@@ -400,6 +400,25 @@ describe('Fluxos administrativos via HTTP', () => {
     expect(erro.message).toContain(texto)
     expect(erro.message).not.toContain('senha-privada')
   })
+  it.each([
+    ['Realizar', 'realizar', 'Salvar', 0, 'vistoria_realizar_cancelada', 'Não foi possível marcar a vistoria como realizada porque ela foi cancelada. Somente vistorias agendadas podem ser marcadas como realizadas. Atualize a lista para consultar a situação.'],
+    ['Realizar', 'realizar', 'Salvar', 0, 'vistoria_realizar_concluida', 'Não foi possível marcar a vistoria como realizada porque ela já foi concluída. Somente vistorias agendadas podem ser marcadas como realizadas. Atualize a lista para consultar a conclusão.'],
+    ['Cancelar', 'cancelar', 'Confirmar cancelamento', 0, 'vistoria_cancelar_realizada', 'Não foi possível cancelar a vistoria porque ela já foi realizada. Somente vistorias agendadas podem ser canceladas. Atualize a lista para consultar a situação.'],
+    ['Cancelar', 'cancelar', 'Confirmar cancelamento', 0, 'vistoria_cancelar_concluida', 'Não foi possível cancelar a vistoria porque ela já foi concluída. Somente vistorias agendadas podem ser canceladas. Atualize a lista para consultar a conclusão.'],
+    ['Concluir', 'concluir', 'Confirmar conclusão da vistoria', 1, 'vistoria_conclusao_vinculo', 'A indicação vinculada é incompatível com a vistoria. Confira o vínculo em Indicações antes de concluir.'],
+  ])('mostra a orientação de %s para %s com código %s', async (acao, rota, confirmar, status, codigo, mensagem) => {
+    const path = '/api/vistorias/registro-1/' + rota
+    data['/api/vistorias'] = [{ ...base, status, usuarioId: 'user-1' }]
+    errors[path] = 422
+    codes[path] = codigo
+    mount('/vistorias')
+    await userEvent.click(await screen.findByRole('button', { name: acao }))
+    const dialog = within(screen.getByRole('dialog'))
+    await userEvent.click(dialog.getByRole('button', { name: confirmar }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent(mensagem)
+    expect(dialog.queryByText('senha-privada')).not.toBeInTheDocument()
+    expect(requests.filter(r => r.path === path && r.method === 'PATCH')).toHaveLength(1)
+  })
   it('erro de comando exibe mensagem segura de ProblemDetails', async () => {
     data['/api/cashbacks'] = [{ ...base, valor: 20 }]; errors['/api/cashbacks/registro-1/cancelar'] = 422
     mount('/cashbacks'); await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
