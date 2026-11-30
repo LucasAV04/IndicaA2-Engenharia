@@ -419,6 +419,18 @@ describe('Fluxos administrativos via HTTP', () => {
     expect(dialog.queryByText('senha-privada')).not.toBeInTheDocument()
     expect(requests.filter(r => r.path === path && r.method === 'PATCH')).toHaveLength(1)
   })
+  it('orienta conferir o perfil quando gerar cobrança recebe 404', async () => {
+    const path = '/api/cobrancas-pix-vistoria/por-pagamento/registro-1'
+    data['/api/pagamentos-vistoria'] = [{ ...base, valor: 250 }]
+    errors[path] = 404
+    mount('/pagamentos-vistoria')
+    await userEvent.click(await screen.findByRole('button', { name: 'Gerar cobrança Pix' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await userEvent.click(dialog.getByRole('button', { name: 'Salvar' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('se o recebimento está habilitado neste ambiente')
+    expect(dialog.queryByRole('link', { name: 'Abrir página de pagamento' })).not.toBeInTheDocument()
+    expect(requests.filter(r => r.method === 'POST').map(r => r.path)).toEqual([path])
+  })
   it('erro de comando exibe mensagem segura de ProblemDetails', async () => {
     data['/api/cashbacks'] = [{ ...base, valor: 20 }]; errors['/api/cashbacks/registro-1/cancelar'] = 422
     mount('/cashbacks'); await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))

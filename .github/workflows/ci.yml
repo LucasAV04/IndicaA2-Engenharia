@@ -115,6 +115,9 @@ jobs:
       - name: Aceite Chromium, axe e Open sem navegador
         shell: pwsh
         run: ./scripts/Invoke-Homologation.ps1 -Action UiSmoke -Disposable -UseBuiltImage
+      - name: Jornada de pagamento Pix com simulador isolado
+        shell: pwsh
+        run: ./scripts/Invoke-Homologation.ps1 -Action PixSmoke -Disposable
       - name: Encerrar e verificar recursos descartáveis
         if: always()
         shell: pwsh
@@ -122,17 +125,22 @@ jobs:
           if (Test-Path .homologacao-smoke/disposable-owner) {
             ./scripts/Invoke-Homologation.ps1 -Action Cleanup -Disposable
           }
-          $label = 'label=com.docker.compose.project=indicaa2-homologacao-smoke'
-          $containers = docker container ls -a -q --filter $label
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao inventariar containers ($LASTEXITCODE)." }
+          if (Test-Path .homologacao-pix-smoke/disposable-owner) {
+            ./scripts/Invoke-Homologation.ps1 -Action PixCleanup -Disposable
+          }
+          foreach ($project in 'indicaa2-homologacao-smoke','indicaa2-pix-smoke') {
+            $label = "label=com.docker.compose.project=$project"
+            $containers = docker container ls -a -q --filter $label
+            if ($LASTEXITCODE -ne 0) { throw "Falha ao inventariar containers ($LASTEXITCODE)." }
 
-          $networks = docker network ls -q --filter $label
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao inventariar redes ($LASTEXITCODE)." }
+            $networks = docker network ls -q --filter $label
+            if ($LASTEXITCODE -ne 0) { throw "Falha ao inventariar redes ($LASTEXITCODE)." }
 
-          $volumes = docker volume ls -q --filter $label
-          if ($LASTEXITCODE -ne 0) { throw "Falha ao inventariar volumes ($LASTEXITCODE)." }
+            $volumes = docker volume ls -q --filter $label
+            if ($LASTEXITCODE -ne 0) { throw "Falha ao inventariar volumes ($LASTEXITCODE)." }
 
-          if ($containers) { throw 'Restaram containers descartáveis do smoke.' }
-          if ($networks) { throw 'Restaram redes descartáveis do smoke.' }
-          if ($volumes) { throw 'Restaram volumes descartáveis do smoke.' }
-          'Containers, redes e volumes descartáveis restantes: 0.'
+            if ($containers) { throw 'Restaram containers descartáveis do smoke.' }
+            if ($networks) { throw 'Restaram redes descartáveis do smoke.' }
+            if ($volumes) { throw 'Restaram volumes descartáveis do smoke.' }
+            'Containers, redes e volumes descartáveis restantes: 0.'
+          }

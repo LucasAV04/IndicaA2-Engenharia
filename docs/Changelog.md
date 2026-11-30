@@ -935,3 +935,7 @@ Os telefones de contato mostram +55 separado do número editável. A interface d
 ## Mensagens operacionais orientativas
 
 - Bloqueios conhecidos recebem código estável e próximo passo, com orientações antes de concluir vistoria. Login, recuperação e falhas técnicas preservam mensagens seguras.
+
+## Homologação do pagamento de vistoria
+
+- Aceite Pix descartável com geração de cobrança, página de pagamento e confirmação pela inbox usando uma fronteira externa fictícia. Orientação e conteúdo copiável seguem o estado da cobrança.

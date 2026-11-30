@@ -107,3 +107,7 @@ O UiSmoke verifica se o Chromium decodifica a variante correta de origem local n
 ### Aceite de notificações e campos
 
 O Chromium cadastra Maria Indicadora Teste e Ana Indicada Teste, usa os formulários de telefone e e-mail, vincula a indicação e uma vistoria às 19:00 e verifica o contexto no portal de Maria. O teste confirma a persistência da leitura após recarga. A administração consulta a indicação e seu vínculo existente. O teste não habilita workers nem fornecedores financeiros. As notificações administrativas de cashback e cobrança são verificadas com os cenários de integração, pois o vínculo gera avisos apenas para clientes.
+
+## Pagamento Pix da vistoria em demonstração
+
+Use o [runbook de pagamento da vistoria](HomologacaoPagamentoVistoria.md) para executar PixDemo ou PixSmoke com banco e imagem descartáveis. O perfil padrão continua com recebimento e workers financeiros desabilitados.

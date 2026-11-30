@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PagarPage from '../PagarPage'
 
 const token = 'A'.repeat(64)
-const ativa = { valor: 12.34, status: 2, venceEm: '2026-09-25T13:00:00Z', pixCopiaECola: 'CODIGO_FICTICIO', confirmada: false }
+const ativa = { valor: 12.34, status: 2, venceEm: '2026-09-25T13:00:00Z', pixCopiaECola: '00020126080004DEMO6304A1B2', confirmada: false }
 let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
   vi.useFakeTimers()
@@ -33,6 +33,12 @@ it('QR é SVG local e valor é exibido em BRL', async () => {
   expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(/R\$\s*12,34/)
   expect(screen.getByLabelText('Pix copia e cola')).toHaveAttribute('readonly')
   expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+it.each([null, 'conteudo-quebrado', 'INDICAA2 DEMO SEM VALOR - NAO PAGUE'])('oculta conteúdo indisponível ou demonstrativo fora da simulação', async pixCopiaECola => {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ...ativa, pixCopiaECola })))
+  await montar()
+  expect(screen.getByText(/Código Pix indisponível/)).toBeVisible()
+  expect(screen.queryByLabelText('Pix copia e cola')).not.toBeInTheDocument()
 })
 it('não consulta token inválido', async () => {
   window.history.replaceState(null, '', '/pagar#invalido')
@@ -105,7 +111,8 @@ it.each(['rede', '503'])('preserva dados durante %s e recupera polling', async t
   else fetchMock.mockResolvedValueOnce(new Response('SEGREDO_FICTICIO', { status: 503 }))
   await montar()
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
-  expect(screen.getByLabelText('Pix copia e cola')).toHaveValue('CODIGO_FICTICIO')
+  expect(screen.queryByLabelText('Pix copia e cola')).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/12,34/)
   expect(screen.getByRole('alert')).toHaveTextContent('retomada')
   expect(document.body.textContent).not.toContain('SEGREDO_FICTICIO')
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
@@ -152,6 +159,6 @@ it('copia código por ação explícita', async () => {
   await montar()
   expect(copy).not.toHaveBeenCalled()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copiar código Pix' })) })
-  expect(copy).toHaveBeenCalledWith('CODIGO_FICTICIO')
+  expect(copy).toHaveBeenCalledWith('00020126080004DEMO6304A1B2')
   expect(screen.getByText('Código copiado.')).toBeInTheDocument()
 })

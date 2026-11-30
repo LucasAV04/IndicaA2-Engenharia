@@ -15,7 +15,12 @@ using System.Text;
 
 var adminCommand = args.Length == 1 && args[0] is "--preflight-homologation"
     or "--migrate-homologation" or "--bootstrap-homologation";
-var builder = WebApplication.CreateBuilder(adminCommand ? [] : args);
+#if PIX_SMOKE
+var pixCommand = args is ["--pix-smoke-receive"];
+#else
+const bool pixCommand = false;
+#endif
+var builder = WebApplication.CreateBuilder(adminCommand || pixCommand ? [] : args);
 if (adminCommand)
 {
     using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -129,6 +134,25 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<Infrastructure.Repositories.ContaMySqlStore>();
 builder.Services.AddScoped<Application.Relatorios.IRelatorioOperacionalStore, Infrastructure.Repositories.RelatorioOperacionalMySqlStore>();
 builder.Services.AddRecebimentoPix(builder.Configuration);
+#if PIX_SMOKE
+PixSmokeHarness.Configure(builder);
+if (pixCommand)
+{
+    try
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var harness = builder.Build();
+        await PixSmokeHarness.ReceberAsync(harness.Services, timeout.Token);
+        Console.WriteLine("Recebimento fictício processado.");
+    }
+    catch (Exception exception)
+    {
+        Console.Error.WriteLine($"Simulação falhou ({exception.GetType().Name}).");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+#endif
 ConfiguracaoEmail.Adicionar(builder);
 builder.Services.AddHostedService<RecebimentoPixVistoriaWorker>();
 var cashbackPreparacao=builder.Configuration.GetSection("CashbackPagamentoPreparacaoWorker").Get<CashbackPreparacaoOptions>() ?? new();
