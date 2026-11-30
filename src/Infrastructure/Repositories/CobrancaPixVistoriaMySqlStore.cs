@@ -23,7 +23,7 @@ public sealed partial class CobrancaPixVistoriaMySqlStore(MySqlConnectionFactory
         await using (var r = await pagamento.ExecuteReaderAsync(ct))
         {
             if (!await r.ReadAsync(ct)) throw new PagamentoVistoriaNaoEncontradoException();
-            if (r.GetInt32(0) != 0) throw new DomainException("Pagamento não está pendente.");
+            if (r.GetInt32(0) != 0) throw new DomainException("Pagamento não está pendente.", "cobranca_pagamento_estado");
             valor = r.GetDecimal(1);
         }
         using var atual = Comando(c, t, "SELECT id,status FROM cobrancas_pix_vistoria WHERE pagamento_vistoria_id=@id ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE", ("id", pagamentoId));

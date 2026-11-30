@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { send } from './api'
+import { mensagemApi, send } from './api'
 import { ErrorBox } from './components'
 
 export default function GerarCobrancaForm({ pagamentoId }: { pagamentoId: string }) {
@@ -21,7 +21,7 @@ export default function GerarCobrancaForm({ pagamentoId }: { pagamentoId: string
   return <section>
     <p>O valor vem do pagamento persistido. Gerar um novo link invalida o link anterior. Uma resposta indeterminada não confirma nem cancela o pagamento.</p>
     {!mutation.isSuccess && <button disabled={mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? 'Gerando…' : 'Salvar'}</button>}
-    {mutation.isError && <ErrorBox />}
+    {mutation.isError && <ErrorBox message={mensagemApi(mutation.error)} />}
     {mutation.data && <><p>Link disponível somente nesta janela.</p><button onClick={() => {
       setErroCopia(false)
       void navigator.clipboard.writeText(mutation.data.link).then(() => setCopiado(true)).catch(() => setErroCopia(true))

@@ -1715,3 +1715,11 @@ Validação local: UiSmoke descartável passou nas fases da jornada e após rein
 Removidos exclusivamente os seletores órfãos `.public-referral`, com preservação de `.portal` e `.opaque-protocol`. Os READMEs distinguem e-mails de conta, notificações internas e os eventos elegíveis da jornada encaminhados à outbox. Provedor e configuração SMTP externos e ativação em produção são pendências operacionais.
 
 Lint, build e 127 testes frontend aprovados. O Chromium verificou as páginas públicas, o protocolo longo e o fallback isolado em 320 × 568 e 1366 × 768. O UiSmoke descartável aprovou a jornada, o portal, axe e a persistência após reinício, com zero containers, redes ou volumes descartáveis restantes.
+
+## Mensagens operacionais orientativas
+
+O store de conclusão já distinguia estado, vínculo, confirmação do pagamento, snapshot e divergências. O handler removia o motivo e o cliente HTTP traduzia apenas o status. A entrega adiciona códigos de negócio e orientação nos formulários administrativos, no portal e no envio público. As validações financeiras continuam transacionais. Consulte a [matriz e o contrato](ErrosOperacionais.md).
+
+Validação local: restore e build .NET; 34 testes direcionados de API e preflight, 894 da suíte rápida e 272 integrações MySQL descartáveis aprovados. No frontend, npm ci, lint, TypeScript, 169 testes e build aprovados. A jornada MySQL confirma o bloqueio enquanto o pagamento está pendente, aplica um evento de recebimento fictício, conclui e verifica que a repetição não altera os registros. O cenário Chromium usa o sistema completo para verificar a orientação quando falta pagamento, com checagem a 320 px e zoom de 200%. A fotografia original e o histórico daquele registro não foram fornecidos.
+
+Smoke, EmailSmoke com Mailpit interno e UiSmoke com axe e reinício aprovados. O aceite verificou o diálogo a 320 px e com zoom de 200% em viewport de 640 px. Zero containers, redes, volumes ou diretório privado descartável após a execução. Nenhuma chamada real a Efí, OAuth, Pix ou SMTP externo.

@@ -63,7 +63,7 @@ public sealed class PagamentoVistoriaService : IPagamentoVistoriaService
             cancellationToken);
 
         if (pagamentoExistente is not null)
-            throw new DomainException("Já existe um pagamento registrado para esta vistoria.");
+            throw new DomainException("Já existe um pagamento registrado para esta vistoria.", "pagamento_duplicado");
 
         var snapshot = vistoria.Precificacao ?? throw new VistoriaLegadaSemPrecificacaoException();
         var pagamentoVistoria = new PagamentoVistoria(dto.VistoriaId, snapshot.ValorFinal);

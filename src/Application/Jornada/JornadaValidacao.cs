@@ -20,7 +20,7 @@ public static partial class JornadaValidacao
         var nome=request.Nome?.Trim() ?? "";
         if(nome.Length is < 2 or > 150 || nome.Any(char.IsControl)) throw new ArgumentException("Confira os campos informados.");
         var telefone = TelefoneBrasileiro.Normalizar(request.Telefone)!;
-        if(!request.Consentimento || request.VersaoTermo!=VersaoTermo) throw new DomainException("Aceite o termo vigente para continuar.");
+        if(!request.Consentimento || request.VersaoTermo!=VersaoTermo) throw new DomainException("Aceite o termo vigente para continuar.", "indicacao_termo");
         return request with { Codigo=Codigo(request.Codigo),Nome=nome,Telefone=telefone };
     }
     public static string HashChave(string chave)

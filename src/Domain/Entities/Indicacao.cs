@@ -102,9 +102,9 @@ namespace Domain.Entities
             if (usuarioIndicadoId == Guid.Empty)
                 throw new DomainException("O usuário indicado é obrigatório.");
             if (usuarioIndicadoId == UsuarioIndicadorId)
-                throw new DomainException("Um usuário não pode indicar a si mesmo.");
+                throw new DomainException("Um usuário não pode indicar a si mesmo.", "indicacao_autoindicacao");
             if (UsuarioIndicadoId is not null)
-                throw new DomainException("Esta indicação já possui um usuário indicado vinculado.");
+                throw new DomainException("Esta indicação já possui um usuário indicado vinculado.", "indicacao_pessoa_ja_vinculada");
 
             UsuarioIndicadoId = usuarioIndicadoId;
             AtualizarDataAlteracao();
@@ -115,9 +115,9 @@ namespace Domain.Entities
             if (vistoriaId == Guid.Empty)
                 throw new DomainException("A vistoria é obrigatória.");
             if (Status is StatusIndicacao.Cancelada)
-                throw new DomainException("Não é possível vincular uma vistoria a uma indicação cancelada.");
+                throw new DomainException("Não é possível vincular uma vistoria a uma indicação cancelada.", "indicacao_cancelada");
             if (VistoriaId is not null)
-                throw new DomainException("Esta indicação já possui uma vistoria vinculada.");
+                throw new DomainException("Esta indicação já possui uma vistoria vinculada.", "indicacao_vistoria_ja_vinculada");
 
             VistoriaId = vistoriaId;
             Status = StatusIndicacao.VistoriaVinculada;
@@ -134,7 +134,7 @@ namespace Domain.Entities
         public void Cancelar()
         {
             if (Status is StatusIndicacao.VistoriaConcluida or StatusIndicacao.CashbackPago)
-                throw new DomainException("Não é possível cancelar uma indicação com vistoria concluída.");
+                throw new DomainException("Não é possível cancelar uma indicação com vistoria concluída.", "indicacao_cancelamento_concluida");
             if (Status is StatusIndicacao.Cancelada)
                 return;
 

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import { saveSession } from '../api'
+import { erroDaResposta, saveSession } from '../api'
 import { businessDate, utcDate, money } from '../format'
 import type { Dashboard, Registro, Sessao } from '../types'
 
@@ -14,17 +14,18 @@ const usuario: Registro = { ...base, id: 'user-1', nome: 'Maria Cliente', email:
 const dashboard: Dashboard = { tiposCadastrados: 0, tiposComPrecoAtivo: 0, tiposSemConfiguracao: 0, ultimaVersaoPreco: null, ultimoTipoPreco: null, totalUsuarios: 1, usuariosAtivos: 1, receitaConfirmada: 120.50, pagamentosPendentes: 20, cashbackDisponivel: 24.10, cashbackPago: 0, pixPendenteProcessando: 24.10, pixConcluido: 0, falhasPix: 0, falhasDefinitivasPix: 0, calculadoEmUtc: base.createdAt, indicacoes: { Pendente: 1 }, vistorias: { Agendada: 1 }, pagamentosVistoria: { Confirmado: 1 }, cashbacks: { Disponivel: 1 }, pagamentosPix: { Pendente: 1 } }
 let data: Record<string, unknown>
 let errors: Record<string, number>
+let codes: Record<string, string>
 let requests: { path: string; method: string; body: unknown }[]
 const response = (value: unknown, status = 200) => new Response(status === 204 ? null : JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 
 beforeEach(() => {
   saveSession(null)
   data = { '/api/usuarios': [usuario], '/api/admin/dashboard': dashboard, '/api/admin/jornada/indicadores': {}, '/api/minha-conta': { nome: 'Cliente', codigo: 'ABCD1234', link: 'https://example.invalid/indicar/ABCD1234' }, '/api/minha-conta/dados-pix': null }
-  errors = {}; requests = []
+  errors = {}; codes = {}; requests = []
   vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit = {}) => {
     const method = init.method || 'GET'
     requests.push({ path: input, method, body: init.body ? JSON.parse(String(init.body)) : undefined })
-    if (errors[input]) return response({ title: 'segredo-token-chave', detail: 'senha-privada' }, errors[input])
+    if (errors[input]) return response({ title: 'segredo-token-chave', detail: 'senha-privada', code: codes[input] }, errors[input])
     if (input === '/api/auth/login') return response(session)
     if (input === '/api/precos-vistoria/simular') return response({ precoId: 'preco', versao: 1, precoM2: 2, valorBase: 100, valorFinal: 100, simulacao: true })
     if (method !== 'GET') return response(null, 204)
@@ -356,6 +357,67 @@ describe('Fluxos administrativos via HTTP', () => {
     expect(requests.filter(r => r.method === 'PATCH')).toHaveLength(0)
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar cancelamento' }))
     await waitFor(() => expect(requests.filter(r => r.method === 'PATCH')).toHaveLength(1))
+  })
+  it('orienta o próximo passo quando a conclusão depende de confirmação do pagamento', async () => {
+    const path = '/api/vistorias/registro-1/concluir'
+    data['/api/vistorias'] = [{ ...base, status: 1, usuarioId: 'user-1' }]
+    errors[path] = 422
+    codes[path] = 'vistoria_conclusao_pagamento_pendente'
+    mount('/vistorias')
+    await userEvent.click(await screen.findByRole('button', { name: 'Concluir' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText(/A falta de Dados Pix adia/)).toBeVisible()
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirmar conclusão da vistoria' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('O pagamento ainda não foi confirmado.')
+    expect(dialog.getByRole('link', { name: 'Consultar pagamento vinculado' })).toHaveAttribute('href', '/pagamentos-vistoria')
+    expect(dialog.queryByText('senha-privada')).not.toBeInTheDocument()
+  })
+  it('associa o bloqueio ao campo e mantém o cadastro preenchido', async () => {
+    const path = '/api/usuarios'
+    mount('/usuarios')
+    await userEvent.click(await screen.findByRole('button', { name: 'Novo usuário' }))
+    const dialog = within(screen.getByRole('dialog'))
+    const email = dialog.getByLabelText('E-mail')
+    await userEvent.type(dialog.getByLabelText('Nome', { exact: true }), 'Pessoa fictícia')
+    await userEvent.type(email, 'cliente@example.invalid')
+    await userEvent.type(dialog.getByLabelText('Senha inicial'), 'senha-ficticia')
+    errors[path] = 422
+    codes[path] = 'usuario_email_em_uso'
+    await userEvent.click(dialog.getByRole('button', { name: 'Salvar' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Já existe um usuário com este e-mail')
+    expect(email).toHaveFocus()
+    expect(email).toHaveAttribute('aria-invalid', 'true')
+    expect(email).toHaveAccessibleDescription(/Localize o cadastro/)
+    expect(email).toHaveValue('cliente@example.invalid')
+    expect(dialog.getByLabelText('Nome', { exact: true })).toHaveValue('Pessoa fictícia')
+  })
+  it.each([
+    [429, 'Limite de solicitações atingido'],
+    [500, 'Não foi possível concluir a operação'],
+    [422, 'A operação não é permitida'],
+  ])('ignora código desconhecido e detalhes não confiáveis em HTTP %s', async (status, texto) => {
+    const erro = await erroDaResposta(response({ code: '__proto__', detail: 'senha-privada' }, status))
+    expect(erro.message).toContain(texto)
+    expect(erro.message).not.toContain('senha-privada')
+  })
+  it.each([
+    ['Realizar', 'realizar', 'Salvar', 0, 'vistoria_realizar_cancelada', 'Não foi possível marcar a vistoria como realizada porque ela foi cancelada. Somente vistorias agendadas podem ser marcadas como realizadas. Atualize a lista para consultar a situação.'],
+    ['Realizar', 'realizar', 'Salvar', 0, 'vistoria_realizar_concluida', 'Não foi possível marcar a vistoria como realizada porque ela já foi concluída. Somente vistorias agendadas podem ser marcadas como realizadas. Atualize a lista para consultar a conclusão.'],
+    ['Cancelar', 'cancelar', 'Confirmar cancelamento', 0, 'vistoria_cancelar_realizada', 'Não foi possível cancelar a vistoria porque ela já foi realizada. Somente vistorias agendadas podem ser canceladas. Atualize a lista para consultar a situação.'],
+    ['Cancelar', 'cancelar', 'Confirmar cancelamento', 0, 'vistoria_cancelar_concluida', 'Não foi possível cancelar a vistoria porque ela já foi concluída. Somente vistorias agendadas podem ser canceladas. Atualize a lista para consultar a conclusão.'],
+    ['Concluir', 'concluir', 'Confirmar conclusão da vistoria', 1, 'vistoria_conclusao_vinculo', 'A indicação vinculada é incompatível com a vistoria. Confira o vínculo em Indicações antes de concluir.'],
+  ])('mostra a orientação de %s para %s com código %s', async (acao, rota, confirmar, status, codigo, mensagem) => {
+    const path = '/api/vistorias/registro-1/' + rota
+    data['/api/vistorias'] = [{ ...base, status, usuarioId: 'user-1' }]
+    errors[path] = 422
+    codes[path] = codigo
+    mount('/vistorias')
+    await userEvent.click(await screen.findByRole('button', { name: acao }))
+    const dialog = within(screen.getByRole('dialog'))
+    await userEvent.click(dialog.getByRole('button', { name: confirmar }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent(mensagem)
+    expect(dialog.queryByText('senha-privada')).not.toBeInTheDocument()
+    expect(requests.filter(r => r.path === path && r.method === 'PATCH')).toHaveLength(1)
   })
   it('erro de comando exibe mensagem segura de ProblemDetails', async () => {
     data['/api/cashbacks'] = [{ ...base, valor: 20 }]; errors['/api/cashbacks/registro-1/cancelar'] = 422

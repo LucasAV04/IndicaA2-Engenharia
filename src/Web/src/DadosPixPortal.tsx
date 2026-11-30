@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, ApiError, send } from './api'
+import { api, ApiError, mensagemApi, send } from './api'
 import { ErrorBox, Modal } from './components'
 import { useEnvioUnico } from './useEnvioUnico'
 
@@ -43,6 +43,9 @@ function FormularioPix({ titulo, fechar, confirmar }: { titulo: string; fechar: 
     mutationFn: (dados: { tipoChavePix: number; chavePix: string }) => send(caminho, 'PUT', dados),
     onSuccess: confirmar,
   })
+  const erroServidor = mutation.error instanceof ApiError ? mutation.error : undefined
+  const erroTipo = erroServidor?.campo === 'tipoChavePix'
+  const erroNovaChave = erroServidor?.campo === 'chavePix'
   function salvar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -60,16 +63,17 @@ function FormularioPix({ titulo, fechar, confirmar }: { titulo: string; fechar: 
     <form onSubmit={salvar}>
       <div className="field">
         <label htmlFor="pix-tipo">Tipo de chave</label>
-        <select id="pix-tipo" name="tipoChavePix" required defaultValue="">
+        <select id="pix-tipo" name="tipoChavePix" required defaultValue="" aria-invalid={erroTipo} aria-describedby={erroTipo ? 'pix-tipo-erro' : undefined}>
           <option value="">Selecione</option>{tipos.map((tipo, index) => <option key={tipo} value={index}>{tipo}</option>)}
         </select>
+        {erroTipo && <p id="pix-tipo-erro" role="alert">{erroServidor.message}</p>}
       </div>
       <div className="field">
         <label htmlFor="pix-chave">Nova chave Pix</label>
-        <input id="pix-chave" name="chavePix" type="password" autoComplete="new-password" required aria-invalid={erroChave} aria-describedby={erroChave ? 'pix-erro' : undefined} />
-        {erroChave && <p id="pix-erro" className="field-error" role="alert">Informe a nova chave.</p>}
+        <input id="pix-chave" name="chavePix" type="password" autoComplete="new-password" required aria-invalid={erroChave || erroNovaChave} aria-describedby={erroChave || erroNovaChave ? 'pix-erro' : undefined} />
+        {(erroChave || erroNovaChave) && <p id="pix-erro" className="field-error" role="alert">{erroChave ? 'Informe a nova chave.' : erroServidor?.message}</p>}
       </div>
-      {mutation.isError && <ErrorBox message={mutation.error instanceof ApiError ? mutation.error.message : 'Não foi possível salvar os Dados Pix.'} />}
+      {mutation.isError && !erroTipo && !erroNovaChave && <ErrorBox message={mensagemApi(mutation.error)} />}
       <div className="cliente-acoes">
         <button type="submit" className="primary" disabled={mutation.isPending}>{mutation.isPending ? 'Salvando…' : 'Salvar'}</button>
         <button type="button" onClick={fechar} disabled={mutation.isPending}>Cancelar</button>

@@ -57,7 +57,7 @@ public sealed class VistoriaService : IVistoriaService
         ArgumentNullException.ThrowIfNull(dto);
 
         cancellationToken.ThrowIfCancellationRequested();
-        if (dto.TipoPlantaId == Guid.Empty) throw new DomainException("Selecione um tipo de planta do catálogo.");
+        if (dto.TipoPlantaId == Guid.Empty) throw new DomainException("Selecione um tipo de planta do catálogo.", "vistoria_tipo_obrigatorio");
         Domain.Services.MotorPrecificacaoVistoria.ValidarEntrada(dto.AreaM2, dto.Pacote);
         if (await _usuarioRepository.ObterPorIdAsync(dto.UsuarioId, cancellationToken) is null)
             throw new UsuarioNaoEncontradoException();

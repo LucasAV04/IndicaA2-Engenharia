@@ -70,11 +70,11 @@ public sealed class GlobalExceptionHandler(
             DomainException => (
                 StatusCodes.Status422UnprocessableEntity,
                 "Regra de domínio violada",
-                exception.Message),
+                "Atualize o registro ou revise os dados informados."),
             ArgumentException => (
                 StatusCodes.Status400BadRequest,
                 "Requisição inválida",
-                exception.Message),
+                "Revise os campos informados."),
             _ => (
                 StatusCodes.Status500InternalServerError,
                 "Erro interno do servidor",
@@ -82,6 +82,15 @@ public sealed class GlobalExceptionHandler(
         };
 
         var path = httpContext.Request.Path;
+        var codigo = exception switch
+        {
+            PrecificacaoException p => "precificacao_" + p.Codigo,
+            VistoriaLegadaSemPrecificacaoException => "pagamento_vistoria_legada",
+            CashbackJaExisteException => "cashback_duplicado",
+            DomainException regra => regra.CodigoOperacional,
+            _ => null
+        };
+        if (codigo == "usuario_email_em_uso" && !path.StartsWithSegments("/api/usuarios")) codigo = null;
         if (API.Controllers.ContaSegurancaController.Protege(path) || path.StartsWithSegments("/api/admin/relatorios") || path.StartsWithSegments("/api/public/indicacoes") || path.StartsWithSegments("/api/minha-conta") || path.StartsWithSegments("/api/notificacoes") || path.StartsWithSegments("/api/admin/jornada"))
         {
             if (exception is KeyNotFoundException) status=StatusCodes.Status404NotFound;
@@ -91,7 +100,9 @@ public sealed class GlobalExceptionHandler(
             httpContext.Response.StatusCode=status;
             httpContext.Response.Headers.CacheControl="no-store";
             httpContext.Response.Headers["Referrer-Policy"]="no-referrer";
-            await httpContext.Response.WriteAsJsonAsync(new ProblemDetails { Status=status,Title="Operação indisponível",Detail=detail },cancellationToken);
+            var seguro = new ProblemDetails { Status=status,Title="Operação indisponível",Detail=detail };
+            if (!API.Controllers.ContaSegurancaController.Protege(path)) ErrosOperacionais.Aplicar(seguro, codigo);
+            await httpContext.Response.WriteAsJsonAsync(seguro,cancellationToken);
             return true;
         }
         if (path.StartsWithSegments("/api/cobrancas-pix-vistoria") || path.StartsWithSegments("/api/public/cobranca-pix-vistoria") || path.StartsWithSegments("/api/webhooks/efi"))
@@ -127,6 +138,7 @@ public sealed class GlobalExceptionHandler(
             Type = $"https://httpstatuses.com/{status}"
         };
 
+        ErrosOperacionais.Aplicar(problemDetails, codigo);
         httpContext.Response.StatusCode = status;
         await httpContext.Response.WriteAsJsonAsync(problemDetails, cancellationToken);
 

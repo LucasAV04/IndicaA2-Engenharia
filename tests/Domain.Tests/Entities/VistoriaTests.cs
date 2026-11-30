@@ -120,7 +120,7 @@ public sealed class VistoriaTests
     [Fact]
     public void Concluir_QuandoAgendada_DeveLancarDomainException()
     {
-        Assert.Throws<DomainException>(() => CriarVistoria().Concluir());
+        Assert.Equal("vistoria_conclusao_nao_realizada", Assert.Throws<DomainException>(() => CriarVistoria().Concluir()).CodigoOperacional);
     }
 
     [Fact]
@@ -128,10 +128,10 @@ public sealed class VistoriaTests
     {
         var realizada = CriarVistoria();
         realizada.MarcarRealizada();
-        Assert.Throws<DomainException>(() => realizada.Cancelar());
+        Assert.Equal("vistoria_cancelar_realizada", Assert.Throws<DomainException>(() => realizada.Cancelar()).CodigoOperacional);
 
         realizada.Concluir();
-        Assert.Throws<DomainException>(() => realizada.Cancelar());
+        Assert.Equal("vistoria_cancelar_concluida", Assert.Throws<DomainException>(() => realizada.Cancelar()).CodigoOperacional);
     }
 
     [Fact]
@@ -139,13 +139,13 @@ public sealed class VistoriaTests
     {
         var cancelada = CriarVistoria();
         cancelada.Cancelar();
-        Assert.Throws<DomainException>(() => cancelada.MarcarRealizada());
-        Assert.Throws<DomainException>(() => cancelada.Concluir());
+        Assert.Equal("vistoria_realizar_cancelada", Assert.Throws<DomainException>(() => cancelada.MarcarRealizada()).CodigoOperacional);
+        Assert.Equal("vistoria_conclusao_cancelada", Assert.Throws<DomainException>(() => cancelada.Concluir()).CodigoOperacional);
 
         var concluida = CriarVistoria();
         concluida.MarcarRealizada();
         concluida.Concluir();
-        Assert.Throws<DomainException>(() => concluida.MarcarRealizada());
+        Assert.Equal("vistoria_realizar_concluida", Assert.Throws<DomainException>(() => concluida.MarcarRealizada()).CodigoOperacional);
     }
 
     [Fact]

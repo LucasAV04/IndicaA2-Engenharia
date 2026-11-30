@@ -71,7 +71,7 @@ namespace Application.Services
                     StringComparison.Ordinal))
             {
                 throw new DomainException(
-                    "O código de indicação não corresponde ao usuário indicador.");
+                    "O código de indicação não corresponde ao usuário indicador.", "indicacao_codigo_incompativel");
             }
 
             var indicacao = new Indicacao(
@@ -134,7 +134,7 @@ namespace Application.Services
             await ObterUsuarioOuLancarExceptionAsync(dto.UsuarioIndicadoId, cancellationToken);
 
             if (indicacao.UsuarioIndicadorId == dto.UsuarioIndicadoId)
-                throw new DomainException("Um usuário não pode indicar a si mesmo.");
+                throw new DomainException("Um usuário não pode indicar a si mesmo.", "indicacao_autoindicacao");
 
             indicacao.VincularUsuarioIndicado(dto.UsuarioIndicadoId);
 
@@ -158,11 +158,11 @@ namespace Application.Services
             if (indicacao.UsuarioIndicadoId is null)
             {
                 throw new DomainException(
-                    "A indicação deve possuir um usuário indicado vinculado antes de associar uma vistoria.");
+                    "A indicação deve possuir um usuário indicado vinculado antes de associar uma vistoria.", "indicacao_pessoa_ausente");
             }
 
             if (vistoria.UsuarioId != indicacao.UsuarioIndicadoId.Value)
-                throw new DomainException("A vistoria pertence a um usuário diferente do usuário indicado.");
+                throw new DomainException("A vistoria pertence a um usuário diferente do usuário indicado.", "indicacao_vistoria_incompativel");
 
             indicacao.VincularVistoria(dto.VistoriaId);
 

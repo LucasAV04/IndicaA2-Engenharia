@@ -71,7 +71,7 @@ public sealed class CashbackService : ICashbackService
         if (pagamentoVistoria.Status != StatusPagamentoVistoria.Confirmado)
         {
             throw new DomainException(
-                "Apenas pagamentos de vistoria confirmados podem gerar cashback.");
+                "Apenas pagamentos de vistoria confirmados podem gerar cashback.", "cashback_pagamento_pendente");
         }
 
         var indicacao = await _indicacaoRepository.ObterPorVistoriaIdAsync(
@@ -79,7 +79,7 @@ public sealed class CashbackService : ICashbackService
             cancellationToken);
 
         if (indicacao is null)
-            throw new DomainException("Não existe indicação vinculada à vistoria deste pagamento.");
+            throw new DomainException("Não existe indicação vinculada à vistoria deste pagamento.", "cashback_indicacao_ausente");
         if (indicacao.UsuarioIndicadorId == Guid.Empty)
             throw new DomainException("A indicação não possui usuário indicador válido.");
 

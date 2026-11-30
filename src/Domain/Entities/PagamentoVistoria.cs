@@ -99,7 +99,7 @@ public sealed class PagamentoVistoria : BaseEntity
             return;
 
         if (Status != StatusPagamentoVistoria.Pendente)
-            throw new DomainException("Apenas pagamentos pendentes podem ser cancelados.");
+            throw new DomainException("Apenas pagamentos pendentes podem ser cancelados.", "pagamento_cancelamento_estado");
 
         Status = StatusPagamentoVistoria.Cancelado;
         AtualizarDataAlteracao();
