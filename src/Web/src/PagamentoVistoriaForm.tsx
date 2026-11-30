@@ -1,7 +1,7 @@
 import { useEnvioUnico } from './useEnvioUnico'
 import { useForm, useWatch } from 'react-hook-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ApiError, send } from './api'
+import { mensagemApi, send } from './api'
 import { ErrorBox } from './components'
 import { money } from './format'
 import type { Registro } from './types'
@@ -30,9 +30,7 @@ export default function PagamentoVistoriaForm({ vistorias, done }: { vistorias: 
     </div>
     <p>O valor vem do snapshot histórico da vistoria. Vistorias legadas aguardam regularização administrativa futura.</p>
     {selecionada?.precificacao && <p aria-live="polite">Valor para conferência: <strong>{money(selecionada.precificacao.valorFinal)}</strong></p>}
-    {mutation.isError && <ErrorBox message={mutation.error instanceof ApiError && [409, 422].includes(mutation.error.status)
-      ? 'Não foi possível criar: a vistoria pode ser legada ou já possuir pagamento. Atualize a lista; regularização de legado não está disponível.'
-      : mutation.error instanceof ApiError ? mutation.error.message : undefined} />}
+    {mutation.isError && <ErrorBox message={mensagemApi(mutation.error)} />}
     <button className="primary" disabled={!selecionada || mutation.isPending} type="submit">{mutation.isPending ? 'Salvando…' : 'Salvar'}</button>
   </form>
 }

@@ -27,7 +27,9 @@ public sealed class JornadaFinanceiraMySqlStore(MySqlConnectionFactory factory,F
         }
         // Uma repetição não altera a cadeia histórica nem tenta recuperar ordens.
         if(estado==2) { await t.CommitAsync(ct); return; }
-        if(estado!=1) throw new DomainException("Somente uma vistoria realizada pode ser concluída.");
+        if(estado!=(int)StatusVistoria.Realizada)
+            throw new DomainException("Somente uma vistoria realizada pode ser concluída.",
+                estado==(int)StatusVistoria.Cancelada ? "vistoria_conclusao_cancelada" : "vistoria_conclusao_nao_realizada");
         using var indicacao=Comando(c,t,"SELECT id,usuario_indicador_id,usuario_indicado_id,status FROM indicacoes WHERE vistoria_id=@id FOR UPDATE",("id",vistoriaId));
         Guid? indicacaoId=null; Guid indicador=default; int indicacaoStatus=0;
         await using(var r=await indicacao.ExecuteReaderAsync(ct))
@@ -42,24 +44,34 @@ public sealed class JornadaFinanceiraMySqlStore(MySqlConnectionFactory factory,F
         Guid pagamentoId; decimal valor;
         await using(var r=await pagamento.ExecuteReaderAsync(ct))
         {
-            if(!await r.ReadAsync(ct) || r.GetInt32("status")!=1 || r.IsDBNull(3)) throw new DomainException("Pagamento confirmado obrigatório para concluir.");
+            if(!await r.ReadAsync(ct))
+                throw new DomainException("Pagamento confirmado obrigatório para concluir.", "vistoria_conclusao_pagamento_ausente");
+            var statusPagamento=(StatusPagamentoVistoria)r.GetInt32("status");
+            if(statusPagamento!=StatusPagamentoVistoria.Confirmado || r.IsDBNull(3))
+                throw new DomainException("Pagamento confirmado obrigatório para concluir.",
+                    statusPagamento switch
+                    {
+                        StatusPagamentoVistoria.Pendente => "vistoria_conclusao_pagamento_pendente",
+                        StatusPagamentoVistoria.Cancelado => "vistoria_conclusao_pagamento_cancelado",
+                        _ => "vistoria_conclusao_revisao"
+                    });
             pagamentoId=r.ObterGuid("id"); valor=r.GetDecimal("valor");
         }
-        if(total.HasValue && total.Value!=valor) throw new DomainException("Pagamento incompatível com o snapshot da vistoria.");
-        if(indicacaoId.HasValue && !total.HasValue) throw new DomainException("Vistoria legada exige regularização financeira antes do cashback.");
+        if(total.HasValue && total.Value!=valor) throw new DomainException("Pagamento incompatível com o snapshot da vistoria.", "vistoria_conclusao_valor");
+        if(indicacaoId.HasValue && !total.HasValue) throw new DomainException("Vistoria legada exige regularização financeira antes do cashback.", "vistoria_conclusao_legada");
         using(var divergencia=Comando(c,t,"SELECT COUNT(*) FROM cobrancas_pix_vistoria WHERE pagamento_vistoria_id=@id AND (status=10 OR codigo IN ('dados-divergentes','evidencia-divergente','bloqueio-operacional'))",("id",pagamentoId)))
-            if(Convert.ToInt64(await divergencia.ExecuteScalarAsync(ct))!=0) throw new DomainException("Pagamento com pendência financeira.");
+            if(Convert.ToInt64(await divergencia.ExecuteScalarAsync(ct))!=0) throw new DomainException("Pagamento com pendência financeira.", "vistoria_conclusao_revisao");
         using(var update=Comando(c,t,"UPDATE vistorias SET status=2,updated_at=UTC_TIMESTAMP(6) WHERE id=@id AND status=1",("id",vistoriaId)))
             if(await update.ExecuteNonQueryAsync(ct)!=1) throw new InvalidOperationException("Conclusão concorrente incompatível.");
         await Interceptar("Vistoria",c,t);
         if(indicacaoId.HasValue && indicacaoStatus!=3)
         {
-            if(indicacaoStatus!=1) throw new DomainException("Indicação incompatível com conclusão.");
+            if(indicacaoStatus!=1) throw new DomainException("Indicação incompatível com conclusão.", "vistoria_conclusao_indicacao");
             using(var update=Comando(c,t,"UPDATE indicacoes SET status=2,updated_at=UTC_TIMESTAMP(6) WHERE id=@id AND status=1",("id",indicacaoId)))
                 if(await update.ExecuteNonQueryAsync(ct)!=1) throw new InvalidOperationException("Indicação concorrente incompatível.");
             await Interceptar("Indicacao",c,t);
             var calculado=Cashback.Criar(indicacaoId.Value,pagamentoId,indicador,valor);
-            if(calculado.Valor<=0) throw new DomainException("Cashback fora da capacidade monetária suportada.");
+            if(calculado.Valor<=0) throw new DomainException("Cashback fora da capacidade monetária suportada.", "vistoria_conclusao_cashback_valor");
             var cashback=await ObterCashback(c,t,pagamentoId,ct);
             if(cashback is null)
             {
@@ -70,7 +82,7 @@ public sealed class JornadaFinanceiraMySqlStore(MySqlConnectionFactory factory,F
                 await insert.ExecuteNonQueryAsync(ct); cashback=calculado;
             }
             if(cashback.IndicacaoId!=indicacaoId || cashback.UsuarioIndicadorId!=indicador || cashback.ValorTotalPago!=valor || cashback.Percentual!=calculado.Percentual || cashback.Valor!=calculado.Valor || cashback.Status is not (StatusCashback.Pendente or StatusCashback.Disponivel))
-                throw new DomainException("Snapshot de cashback incompatível.");
+                throw new DomainException("Snapshot de cashback incompatível.", "vistoria_conclusao_cashback_conflito");
             await Interceptar("Cashback",c,t);
             using(var aprovar=Comando(c,t,"UPDATE cashbacks SET status=1,updated_at=UTC_TIMESTAMP(6) WHERE id=@id AND status=0",("id",cashback.Id))) await aprovar.ExecuteNonQueryAsync(ct);
             await Interceptar("Aprovacao",c,t);
@@ -103,7 +115,7 @@ public sealed class JornadaFinanceiraMySqlStore(MySqlConnectionFactory factory,F
               AND v.status=2 AND p.id=@pagamento AND p.status=1 AND p.valor=@base AND p.pago_em IS NOT NULL AND v.valor_final=p.valor
             """,("indicacao",cashback.IndicacaoId),("usuario",cashback.UsuarioIndicadorId),("pagamento",cashback.PagamentoVistoriaId),("base",cashback.ValorTotalPago)))
             if(Convert.ToInt64(await coerencia.ExecuteScalarAsync(ct))!=1 || cashback.Percentual!=0.20m || cashback.Valor!=decimal.Round(cashback.ValorTotalPago*0.20m,2,MidpointRounding.AwayFromZero))
-                throw new DomainException("Cashback sem jornada financeira coerente.");
+                throw new DomainException("Cashback sem jornada financeira coerente.", "cashback_jornada_incompativel");
         await PrepararNaTransacao(c,t,cashback.Id,cashback.UsuarioIndicadorId,cashback.Valor,ct);
         ct.ThrowIfCancellationRequested(); await t.CommitAsync(ct);
     }

@@ -237,12 +237,49 @@ public sealed class JornadaMySqlIntegrationTests(MySqlIntegrationFixture fixture
     {var c=await Preparar();c.Indicacao.Cancelar();await new IndicacaoMySqlRepository(fixture.ConnectionFactory).AtualizarAsync(c.Indicacao);await Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default);Assert.Equal(0,await Quantidade("cashbacks"));Assert.Equal(0,await Quantidade("pagamentos_pix"));}
     [MySqlIntegrationFact]
     public async Task PagamentoNaoConfirmadoFalhaSemMutacao()
-    {var c=await Preparar(confirmado:false);var antes=await Snapshot();await Assert.ThrowsAsync<DomainException>(()=>Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default));Assert.Equal(antes,await Snapshot());}
+    {
+        var c=await Preparar(confirmado:false);
+        var antes=await Snapshot();
+        var erro=await Assert.ThrowsAsync<DomainException>(()=>Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default));
+        Assert.Equal("vistoria_conclusao_pagamento_pendente", erro.CodigoOperacional);
+        Assert.Equal(antes,await Snapshot());
+
+        using var dados=new ProcessamentoPixCenario(fixture);
+        await dados.ExecutarAsync("UPDATE pagamentos_vistoria SET status=2 WHERE id=@id", ("@id", c.Pagamento.Id.ToString()));
+        antes=await Snapshot();
+        erro=await Assert.ThrowsAsync<DomainException>(()=>Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default));
+        Assert.Equal("vistoria_conclusao_pagamento_cancelado", erro.CodigoOperacional);
+        Assert.Equal(antes,await Snapshot());
+
+        await dados.ExecutarAsync("DELETE FROM pagamentos_vistoria WHERE id=@id", ("@id", c.Pagamento.Id.ToString()));
+        antes=await Snapshot();
+        erro=await Assert.ThrowsAsync<DomainException>(()=>Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default));
+        Assert.Equal("vistoria_conclusao_pagamento_ausente", erro.CodigoOperacional);
+        Assert.Equal(antes,await Snapshot());
+    }
+
+    [MySqlIntegrationFact]
+    public async Task EstadoAlteradoAntesDaConclusaoRetornaMotivoSemMutacao()
+    {
+        var c=await Preparar();
+        using var dados=new ProcessamentoPixCenario(fixture);
+        foreach (var (estado, codigo) in new[] { (0, "vistoria_conclusao_nao_realizada"), (3, "vistoria_conclusao_cancelada") })
+        {
+            await dados.ExecutarAsync("UPDATE vistorias SET status=@estado WHERE id=@id", ("@estado", estado), ("@id", c.Vistoria.Id.ToString()));
+            var antes=await Snapshot();
+            var erro=await Assert.ThrowsAsync<DomainException>(()=>Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default));
+            Assert.Equal(codigo, erro.CodigoOperacional);
+            Assert.Equal(antes,await Snapshot());
+        }
+    }
     [MySqlIntegrationFact]
     public async Task ValorDivergenteFalhaSemMutacao()
     {
         var c=await Preparar();using var dados=new ProcessamentoPixCenario(fixture);await dados.ExecutarAsync("UPDATE pagamentos_vistoria SET valor=valor+1 WHERE id=@id",("@id",c.Pagamento.Id.ToString()));
-        var antes=await Snapshot();await Assert.ThrowsAsync<DomainException>(()=>Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default));Assert.Equal(antes,await Snapshot());
+        var antes=await Snapshot();
+        var erro=await Assert.ThrowsAsync<DomainException>(()=>Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default));
+        Assert.Equal("vistoria_conclusao_valor", erro.CodigoOperacional);
+        Assert.Equal(antes,await Snapshot());
     }
     private async Task Rollback(string etapa,bool cancelar=false)
     {
@@ -308,6 +345,10 @@ public sealed class JornadaMySqlIntegrationTests(MySqlIntegrationFixture fixture
     public async Task JornadaPublicaRecebimentoConfirmadoEEnvioFalsoFinalizamIndicacaoAtomicamente()
     {
         var c=await Preparar(confirmado:false,publica:true);
+        var antesDaConfirmacao=await Snapshot();
+        var bloqueio=await Assert.ThrowsAsync<DomainException>(()=>Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default));
+        Assert.Equal("vistoria_conclusao_pagamento_pendente",bloqueio.CodigoOperacional);
+        Assert.Equal(antesDaConfirmacao,await Snapshot());
         using var protecaoCobranca=new CobrancaPixProtector(Convert.ToBase64String(Enumerable.Range(1,32).Select(x=>(byte)x).ToArray()));
         var cobrancas=new CobrancaPixVistoriaMySqlStore(fixture.ConnectionFactory,protecaoCobranca);
         var preparacao=(await cobrancas.PrepararAsync(c.Pagamento.Id,3600,default)).Preparacao!;
@@ -320,6 +361,9 @@ public sealed class JornadaMySqlIntegrationTests(MySqlIntegrationFixture fixture
         Assert.Equal(StatusPagamentoVistoria.Confirmado,(await new PagamentoVistoriaMySqlRepository(fixture.ConnectionFactory).ObterPorIdAsync(c.Pagamento.Id))!.Status);
         await Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default);
         var cashback=await Cashback();var pix=(await new PagamentoPixMySqlRepository(fixture.ConnectionFactory,_protector).ObterPorCashbackIdAsync(cashback.Id))!;
+        var depoisDaConclusao=await Snapshot();
+        await Financeiro.ConcluirVistoriaAsync(c.Vistoria.Id,default);
+        Assert.Equal(depoisDaConclusao,await Snapshot());
         using var fluxo=new ProcessamentoPixCenario(fixture);var material=await fluxo.SnapshotImutavelAsync(pix.Id);var provider=new ProviderFalso();
         await fluxo.Processador(provider).ProcessarAsync(pix.Id,default);
         Assert.Equal(StatusCashback.Pago,(await Cashback()).Status);

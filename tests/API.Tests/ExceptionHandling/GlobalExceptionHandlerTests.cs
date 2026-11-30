@@ -133,6 +133,48 @@ public sealed class GlobalExceptionHandlerTests
         Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("vistoria_conclusao_pagamento_pendente", "O pagamento ainda não foi confirmado", null)]
+    [InlineData("dados_pix_chave", "Confira se a nova chave Pix", "chavePix")]
+    [InlineData("indicacao_vistoria_incompativel", "A vistoria selecionada pertence", "vistoriaId")]
+    public async Task BloqueioConhecidoPublicaSomenteDadosControlados(string codigo, string mensagem, string? campo)
+    {
+        var context = CriarContexto();
+        context.Request.Path = "/api/minha-conta/dados-pix";
+        await CriarHandler().TryHandleAsync(context, new DomainException("segredo-ficticio", codigo), default);
+        var problema = await LerProblemDetailsAsync(context);
+        Assert.Equal(422, problema.Status);
+        Assert.StartsWith(mensagem, problema.Detail);
+        Assert.Equal(codigo, Assert.IsType<JsonElement>(problema.Extensions["code"]).GetString());
+        if (campo is not null)
+            Assert.True(Assert.IsType<JsonElement>(problema.Extensions["errors"]).TryGetProperty(campo, out _));
+    }
+
+    [Fact]
+    public async Task FalhaTecnicaNaoRetornaCodigoNemExcecao()
+    {
+        var context = CriarContexto();
+        context.Request.Path = "/api/vistorias/ficticia/concluir";
+        await CriarHandler().TryHandleAsync(context, new InvalidOperationException("segredo-ficticio"), default);
+        var problema = await LerProblemDetailsAsync(context);
+        Assert.Equal(500, problema.Status);
+        Assert.DoesNotContain("segredo-ficticio", problema.Detail);
+        Assert.False(problema.Extensions.ContainsKey("code"));
+    }
+
+    [Theory]
+    [InlineData("/api/auth/esqueci-senha")]
+    [InlineData("/api/minha-conta")]
+    public async Task RotaDeContaNaoRevelaConflitoDeEmail(string caminho)
+    {
+        var context = CriarContexto();
+        context.Request.Path = caminho;
+        await CriarHandler().TryHandleAsync(context, new UsuarioJaExisteException(), default);
+        var problema = await LerProblemDetailsAsync(context);
+        Assert.False(problema.Extensions.ContainsKey("code"));
+        Assert.DoesNotContain("Já existe um usuário", problema.Detail);
+    }
+
     private static DefaultHttpContext CriarContexto()
     {
         var context = new DefaultHttpContext();

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api, readSession, send } from './api'
+import { mensagemApi } from './api'
 import { ErrorBox } from './components'
 import { businessDate, utcDate } from './format'
 import { apresentarNotificacao, type Notificacao } from './notificacoes'
@@ -47,6 +48,6 @@ export default function NotificacoesPanel({ admin = false }: { admin?: boolean }
           {!n.lidaEm && <button disabled={mutation.isPending} onClick={() => mutation.mutate(n.id)}>Marcar como lida</button>}
         </li>
       })}</ul>
-    </>}{mutation.isError && <ErrorBox />}
+    </>}{mutation.isError && <ErrorBox message={mensagemApi(mutation.error)} />}
   </section>
 }

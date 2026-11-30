@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, ApiError, readSession, saveSession } from './api'
+import { api, erroDaResposta, mensagemApi, readSession, saveSession } from './api'
 import { ErrorBox } from './components'
 import { calendarDate, utcDate } from './format'
 import { intervaloRelatorioValido } from './campos'
@@ -44,7 +44,7 @@ export default function RelatoriosPage() {
         headers: { Authorization: 'Bearer ' + sessao.accessToken },
       })
       if (resposta.status === 401) saveSession(null)
-      if (!resposta.ok) throw new ApiError(resposta.status, '')
+      if (!resposta.ok) throw await erroDaResposta(resposta)
       const url = URL.createObjectURL(await resposta.blob())
       const link = document.createElement('a')
       link.href = url
@@ -52,9 +52,7 @@ export default function RelatoriosPage() {
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 0)
     } catch (error) {
-      setErro(error instanceof ApiError && error.status === 400
-        ? 'Revise os filtros e limite a exportação a 5.000 registros.'
-        : 'Não foi possível exportar o relatório.')
+      setErro(mensagemApi(error))
     } finally {
       setExportando(false)
     }
@@ -97,7 +95,7 @@ export default function RelatoriosPage() {
       <button disabled={exportando || !query.data} onClick={() => void exportar()}>Exportar CSV</button>
       {erro && <p role="alert">{erro}</p>}
       {query.isPending && <p role="status">Carregando relatório…</p>}
-      {query.isError && <ErrorBox message="Não foi possível consultar o relatório. Verifique os filtros." />}
+      {query.isError && <ErrorBox message={mensagemApi(query.error)} />}
       {query.data && <>
         <p role="status">{query.data.total} registros{query.data.valorTotal !== null && ' · Total ' + dinheiro.format(query.data.valorTotal)}</p>
         {query.data.linhas.length ? <div className="table-wrap" role="region" aria-label="Tabela de resultados" tabIndex={0}><table>

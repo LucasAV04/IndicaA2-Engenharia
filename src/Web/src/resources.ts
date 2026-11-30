@@ -11,7 +11,7 @@ export const resourceDependencies: Record<ResourceKey, ResourceKey[]> = {
   'pagamentos-pix': ['cashbacks', 'usuarios'],
 }
 export type Field = { name: string; label: string; type?: string; source?: ResourceKey; options?: string[]; optional?: boolean; onlyStatus?: number; min?: number }
-export type Operation = { label: string; method: string; path: (row?: Registro, values?: Record<string, string>) => string; fields?: Field[]; allowed?: (r: Registro) => boolean; confirm?: string; body?: (v: Record<string, string>, row?: Registro, telefone?: string | null) => unknown }
+export type Operation = { label: string; method: string; path: (row?: Registro, values?: Record<string, string>) => string; fields?: Field[]; allowed?: (r: Registro) => boolean; confirm?: string; conclusao?: boolean; body?: (v: Record<string, string>, row?: Registro, telefone?: string | null) => unknown }
 export type Resource = { title: string; singular: string; description: string; statuses: readonly string[]; columns: { label: string; value: (r: Registro, lists: Partial<Record<ResourceKey, Registro[]>>) => string }[]; create: Operation; actions: Operation[] }
 export const nome = (lists: Partial<Record<ResourceKey, Registro[]>>, id?: string) => lists.usuarios?.find(u => u.id === id)?.nome || (id ? 'Usuário não disponível' : '—')
 const cancel = (key: ResourceKey, statuses: number[]): Operation => ({ label: 'Cancelar', method: 'PATCH', path: r => '/' + key + '/' + r!.id + '/cancelar', confirm: 'cancelamento', allowed: r => statuses.includes(r.status) })
@@ -40,7 +40,7 @@ export const resources: Record<ResourceKey, Resource> = {
     statuses: estadosVistoria,
     columns: [{ label: 'Cliente', value: (r, l) => nome(l, r.usuarioId) }, { label: 'Pacote', value: r => r.pacote === 0 ? 'Simples' : 'Total' }, { label: 'Área (m²)', value: r => String(r.areaM2) }, { label: 'Planta', value: r => r.tipoPlanta! }, { label: 'Precificação', value: r => r.precificacao ? `${money(r.precificacao.valorFinal)} • v${r.precificacao.versao}` : 'Legado — sem catálogo/snapshot' }, { label: 'Agendamento', value: r => businessDate(r.dataAgendada) }],
     create: { label: 'Nova vistoria', method: 'POST', path: () => '/vistorias', fields: [{ name: 'usuarioId', label: 'Cliente', source: 'usuarios' }] },
-    actions: [{ label: 'Realizar', method: 'PATCH', path: r => '/vistorias/' + r!.id + '/realizar', allowed: r => r.status === 0 }, { label: 'Concluir', confirm: 'conclusão da vistoria', method: 'PATCH', path: r => '/vistorias/' + r!.id + '/concluir', allowed: r => r.status === 1 }, cancel('vistorias', [0])],
+    actions: [{ label: 'Realizar', method: 'PATCH', path: r => '/vistorias/' + r!.id + '/realizar', allowed: r => r.status === 0 }, { label: 'Concluir', conclusao: true, confirm: 'conclusão da vistoria', method: 'PATCH', path: r => '/vistorias/' + r!.id + '/concluir', allowed: r => r.status === 1 }, cancel('vistorias', [0])],
   },
   'pagamentos-vistoria': {
     title: 'Pagamentos de vistoria', singular: 'pagamento', description: 'Valores derivados do snapshot da vistoria. Pendente é receita esperada, não recebida.',

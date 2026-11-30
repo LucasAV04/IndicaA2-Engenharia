@@ -931,3 +931,7 @@ Os telefones de contato mostram +55 separado do número editável. A interface d
 
 - Removido `.public-referral`, preservando `.portal` e `.opaque-protocol`.
 - Esclarecidos os fluxos de conta, os eventos elegíveis da jornada e as condições para envio de e-mail em produção.
+
+## Mensagens operacionais orientativas
+
+- Bloqueios conhecidos recebem código estável e próximo passo, com orientações antes de concluir vistoria. Login, recuperação e falhas técnicas preservam mensagens seguras.

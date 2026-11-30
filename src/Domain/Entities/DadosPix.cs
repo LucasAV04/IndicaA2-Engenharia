@@ -65,9 +65,9 @@ public sealed class DadosPix : BaseEntity
     private void DefinirChave(TipoChavePix tipoChavePix, string chavePix)
     {
         if (!Enum.IsDefined(tipoChavePix))
-            throw new DomainException("O tipo de chave Pix é inválido.");
+            throw new DomainException("O tipo de chave Pix é inválido.", "dados_pix_tipo");
         if (string.IsNullOrWhiteSpace(chavePix))
-            throw new DomainException("A chave Pix é obrigatória.");
+            throw new DomainException("A chave Pix é obrigatória.", "dados_pix_chave");
 
         var normalizada = tipoChavePix switch
         {
@@ -76,7 +76,7 @@ public sealed class DadosPix : BaseEntity
             TipoChavePix.Email => NormalizarEmail(chavePix),
             TipoChavePix.Telefone => NormalizarTelefone(chavePix),
             TipoChavePix.Aleatoria => NormalizarAleatoria(chavePix),
-            _ => throw new DomainException("O tipo de chave Pix é inválido.")
+            _ => throw new DomainException("O tipo de chave Pix é inválido.", "dados_pix_tipo")
         };
 
         TipoChavePix = tipoChavePix;
@@ -86,18 +86,18 @@ public sealed class DadosPix : BaseEntity
     private static string NormalizarDocumento(string chave, int tamanho, string nome)
     {
         if (chave.Any(caractere => !char.IsDigit(caractere) && caractere is not ('.' or '-' or '/' or ' ')))
-            throw new DomainException($"A chave Pix do tipo {nome} é inválida.");
+            throw new DomainException($"A chave Pix do tipo {nome} é inválida.", "dados_pix_chave");
 
         var somenteDigitos = new string(chave.Where(char.IsDigit).ToArray());
         if (somenteDigitos.Length != tamanho || somenteDigitos.Distinct().Count() == 1)
-            throw new DomainException($"A chave Pix do tipo {nome} é inválida.");
+            throw new DomainException($"A chave Pix do tipo {nome} é inválida.", "dados_pix_chave");
 
         var documentoValido = tamanho == 11
             ? CpfEhValido(somenteDigitos)
             : CnpjEhValido(somenteDigitos);
 
         if (!documentoValido)
-            throw new DomainException($"A chave Pix do tipo {nome} é inválida.");
+            throw new DomainException($"A chave Pix do tipo {nome} é inválida.", "dados_pix_chave");
 
         return somenteDigitos;
     }
@@ -112,7 +112,7 @@ public sealed class DadosPix : BaseEntity
             partes[1].StartsWith(".", StringComparison.Ordinal) ||
             partes[1].EndsWith(".", StringComparison.Ordinal))
         {
-            throw new DomainException("A chave Pix do tipo e-mail é inválida.");
+            throw new DomainException("A chave Pix do tipo e-mail é inválida.", "dados_pix_chave");
         }
 
         return email;
@@ -121,7 +121,7 @@ public sealed class DadosPix : BaseEntity
     private static string NormalizarTelefone(string chave)
     {
         if (chave.Any(caractere => !char.IsDigit(caractere) && caractere is not ('+' or '(' or ')' or '-' or ' ')))
-            throw new DomainException("A chave Pix do tipo telefone é inválida.");
+            throw new DomainException("A chave Pix do tipo telefone é inválida.", "dados_pix_chave");
 
         var somenteDigitos = new string(chave.Where(char.IsDigit).ToArray());
         var dddValido = somenteDigitos.Length is 12 or 13 &&
@@ -130,7 +130,7 @@ public sealed class DadosPix : BaseEntity
                         somenteDigitos[3] is >= '1' and <= '9';
 
         if (!dddValido)
-            throw new DomainException("A chave Pix do tipo telefone deve conter código do país 55 e DDD brasileiro válido.");
+            throw new DomainException("A chave Pix do tipo telefone deve conter código do país 55 e DDD brasileiro válido.", "dados_pix_chave");
 
         return somenteDigitos;
     }
@@ -138,7 +138,7 @@ public sealed class DadosPix : BaseEntity
     private static string NormalizarAleatoria(string chave)
     {
         if (!Guid.TryParse(chave.Trim(), out var valor) || valor == Guid.Empty)
-            throw new DomainException("A chave Pix aleatória é inválida.");
+            throw new DomainException("A chave Pix aleatória é inválida.", "dados_pix_chave");
         return valor.ToString("D");
     }
 

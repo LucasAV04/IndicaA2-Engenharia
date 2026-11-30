@@ -129,7 +129,7 @@ public sealed class Cashback : BaseEntity
         if (Status is not (StatusCashback.Pendente or StatusCashback.Disponivel))
         {
             throw new DomainException(
-                $"Não é possível cancelar o cashback: status atual é '{Status}'.");
+                $"Não é possível cancelar o cashback: status atual é '{Status}'.", "cashback_cancelamento_estado");
         }
 
         Status = StatusCashback.Cancelado;
@@ -151,7 +151,7 @@ public sealed class Cashback : BaseEntity
         if (Status != statusEsperado)
         {
             throw new DomainException(
-                $"Não é possível {acao}: status atual é '{Status}', esperado '{statusEsperado}'.");
+                $"Não é possível {acao}: status atual é '{Status}', esperado '{statusEsperado}'.", "cashback_estado");
         }
     }
 }

@@ -136,7 +136,7 @@ public sealed class Vistoria : BaseEntity
         if (Status != statusEsperado)
         {
             throw new DomainException(
-                $"Não é possível {acao}: status atual é '{Status}', esperado '{statusEsperado}'.");
+                $"Não é possível {acao}: status atual é '{Status}', esperado '{statusEsperado}'.", "vistoria_estado");
         }
     }
 }

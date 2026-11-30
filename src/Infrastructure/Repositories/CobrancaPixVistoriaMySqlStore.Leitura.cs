@@ -45,7 +45,7 @@ public sealed partial class CobrancaPixVistoriaMySqlStore
         if (hash.Length != 32) throw new ArgumentException("Hash inválido.");
         await using var c = factory.Create(); await c.OpenAsync(ct);
         using var cmd = Comando(c, null, "UPDATE cobrancas_pix_vistoria SET link_hash=@hash,link_expira_em=@expira,updated_at=UTC_TIMESTAMP(6) WHERE id=@id AND status NOT IN (6,8,9,10)", ("hash", hash), ("expira", expiraEm), ("id", id));
-        if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw new DomainException("Cobrança indisponível para link.");
+        if (await cmd.ExecuteNonQueryAsync(ct) != 1) throw new DomainException("Cobrança indisponível para link.", "cobranca_link_indisponivel");
     }
     public async Task<CobrancaPublica?> ObterPublicaAsync(byte[] hash, CancellationToken ct)
     {
@@ -70,7 +70,7 @@ public sealed partial class CobrancaPixVistoriaMySqlStore
         using var p = Comando(c,t,"SELECT status FROM pagamentos_vistoria WHERE id=@id FOR UPDATE",("id",pagamentoId));
         var status = await p.ExecuteScalarAsync(ct);
         if (status is null) throw new PagamentoVistoriaNaoEncontradoException();
-        if (Convert.ToInt32(status) == 1) throw new DomainException("Pagamento confirmado não pode ser cancelado.");
+        if (Convert.ToInt32(status) == 1) throw new DomainException("Pagamento confirmado não pode ser cancelado.", "pagamento_cancelamento_confirmado");
         if (Convert.ToInt32(status) == 2) { await t.CommitAsync(ct); return; }
         using var atual = Comando(c,t,"SELECT COUNT(*) FROM cobrancas_pix_vistoria WHERE pagamento_vistoria_id=@id",("id",pagamentoId));
         if (Convert.ToInt64(await atual.ExecuteScalarAsync(ct)) == 0)
@@ -88,7 +88,7 @@ public sealed partial class CobrancaPixVistoriaMySqlStore
                 await t.CommitAsync(ct); return;
             }
             using var solicitar = Comando(c,t,"UPDATE cobrancas_pix_vistoria SET remocao_solicitada=TRUE,proxima_consulta_em=UTC_TIMESTAMP(6),updated_at=UTC_TIMESTAMP(6) WHERE pagamento_vistoria_id=@id AND status NOT IN (5,6,8,9,10)",("id",pagamentoId));
-            if (await solicitar.ExecuteNonQueryAsync(ct) == 0) throw new DomainException("Cancelamento requer cobrança compatível e confirmação de remoção.");
+            if (await solicitar.ExecuteNonQueryAsync(ct) == 0) throw new DomainException("Cancelamento requer cobrança compatível e confirmação de remoção.", "pagamento_cancelamento_remocao");
         }
         await t.CommitAsync(ct);
     }

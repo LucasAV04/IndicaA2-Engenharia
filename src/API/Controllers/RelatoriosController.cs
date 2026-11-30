@@ -1,4 +1,5 @@
 using System.Text;
+using API.ExceptionHandling;
 using API.Security;
 using Application.Relatorios;
 using Microsoft.AspNetCore.Authorization;
@@ -16,7 +17,7 @@ public sealed class RelatoriosController(IRelatorioOperacionalStore store, TimeP
     public async Task<IActionResult> Consultar([FromQuery] Consulta query, CancellationToken ct)
     {
         var filtro = CriarFiltro(query);
-        return filtro.Valido ? Ok(await store.ConsultarAsync(filtro, false, ct)) : BadRequest();
+        return filtro.Valido ? Ok(await store.ConsultarAsync(filtro, false, ct)) : Bloqueio("relatorio_filtro");
     }
 
     [HttpGet("csv")]
@@ -24,16 +25,23 @@ public sealed class RelatoriosController(IRelatorioOperacionalStore store, TimeP
     {
         var filtro = CriarFiltro(query);
         if (!filtro.Valido)
-            return BadRequest();
+            return Bloqueio("relatorio_filtro");
 
         var result = await store.ConsultarAsync(filtro, true, ct);
         if (result.Total > FiltroRelatorio.LimiteExportacao)
-            return BadRequest(new { mensagem = "Reduza o período para exportar até 5000 registros." });
+            return Bloqueio("relatorio_limite");
 
         var csv = new StringBuilder("id,dataUtc,status,valor\r\n");
         foreach (var linha in result.Linhas)
             csv.Append(CsvRelatorio.Linha(linha)).Append("\r\n");
         return File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv; charset=utf-8", "relatorio-indicaa2.csv");
+    }
+
+    private BadRequestObjectResult Bloqueio(string codigo)
+    {
+        var problema = new ProblemDetails { Status = 400, Title = "Relatório indisponível" };
+        ErrosOperacionais.Aplicar(problema, codigo);
+        return BadRequest(problema);
     }
 
     private FiltroRelatorio CriarFiltro(Consulta query)

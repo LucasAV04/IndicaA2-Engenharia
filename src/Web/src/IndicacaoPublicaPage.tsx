@@ -8,6 +8,7 @@ import { ErrorBox } from './components'
 import { PublicoCliente } from './PublicoCliente'
 import { schemaTelefone, telefoneCanonico } from './campos'
 import TelefoneInput from './TelefoneInput'
+import { erroDaResposta } from './api'
 
 const schema = z.object({ nome: z.string().trim().min(2).max(150), telefone: schemaTelefone(), consentimento: z.boolean().refine(v => v, 'O consentimento é obrigatório.') })
 const termo = '2026-10-01'
@@ -44,7 +45,7 @@ function FormularioIndicacao({ codigo }: { codigo: string }) {
       sessionStorage.setItem(armazenamento, JSON.stringify({ chave: chave.current }))
       const response = await fetch('/api/public/indicacoes', { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': chave.current }, body: JSON.stringify({ ...values, telefone: telefoneCanonico(values.telefone), codigo, versaoTermo: termo }) })
       if (!response.ok) {
-        setErro(response.status === 429 ? 'Limite de solicitações atingido. Aguarde antes de tentar novamente.' : 'Não foi possível enviar. Confira os dados e tente novamente.')
+        setErro((await erroDaResposta(response)).message)
         return
       }
       const result = await response.json() as { protocolo: string }
