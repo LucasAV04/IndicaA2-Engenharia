@@ -1,0 +1,12 @@
+services:
+  api:
+    image: indicaa2-pix-smoke-api:local
+    build:
+      target: pix-smoke
+    environment:
+      PixSmoke__Enabled: "true"
+    secrets:
+      - disposable-owner
+secrets:
+  disposable-owner:
+    file: ${INDICAA2_PRIVATE_DIR:?diretório privado obrigatório}/disposable-owner

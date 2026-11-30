@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { test, expect, type BrowserContext, type Page } from '@playwright/test'
@@ -11,6 +13,8 @@ const tipo = 'Planta fictícia do aceite'
 const clienteEmail = 'cliente-aceite@example.invalid'
 const chavePix = 'pix-cliente-aceite@example.invalid'
 const larguras = [320, 360, 390, 768, 1280, 1440]
+const fasePix = process.env.INDICAA2_UI_PHASE === 'pix'
+const reinicioPix = process.env.INDICAA2_UI_PHASE === 'pix-restart'
 
 function arquivoCliente() {
   const file = process.env.INDICAA2_UI_ADMIN_FILE
@@ -157,6 +161,7 @@ test('jornada operacional real e acessibilidade', async ({ page }, info) => {
   test.setTimeout(130_000)
   const { email, senha } = await admin()
   const clienteSenha = randomBytes(24).toString('base64url')
+  let linkPagamento: string | undefined
   await page.goto('/login')
   await expect(page.getByRole('heading', { name: 'Acesse sua conta' })).toBeVisible()
   await axe(page, 'Login')
@@ -281,6 +286,7 @@ test('jornada operacional real e acessibilidade', async ({ page }, info) => {
   await novo.getByLabel('Vistoria').selectOption(vistoriaId)
   await novo.getByRole('button', { name: 'Salvar', exact: true }).click()
   await expect(linhaIndicada).toContainText('Vistoria vinculada')
+  if (fasePix) linkPagamento = await conferirPagamentoPix(page)
 
   await page.getByRole('link', { name: 'Relatórios', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Relatórios' })).toBeVisible()
@@ -291,7 +297,10 @@ test('jornada operacional real e acessibilidade', async ({ page }, info) => {
   const stream = await download.createReadStream()
   const chunks: Buffer[] = []
   for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
-  expect(Buffer.concat(chunks).toString('utf8').trim()).toBe('id,dataUtc,status,valor')
+  const linhasCsv = Buffer.concat(chunks).toString('utf8').trim().split(/\r?\n/)
+  expect(linhasCsv[0]).toBe('id,dataUtc,status,valor')
+  expect(linhasCsv).toHaveLength(fasePix ? 2 : 1)
+  if (fasePix) expect(linhasCsv[1]).toMatch(/,"1","250\.00"$/)
   await download.delete()
   await axe(page, 'Relatórios')
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentos)
@@ -331,7 +340,8 @@ test('jornada operacional real e acessibilidade', async ({ page }, info) => {
   await page.reload()
   await expect(aviso.getByText('Lida', { exact: true })).toBeVisible()
   await expect(aviso.getByRole('link', { name: 'Ver minhas indicações' })).toHaveAttribute('href', '#indicacoes')
-  await expect(page.getByText('Nenhum cashback registrado.')).toBeVisible()
+  if (fasePix) await expect(page.locator('.notificacoes').getByText('Cashback disponível', { exact: true })).toBeVisible()
+  else await expect(page.getByText('Nenhum cashback registrado.')).toBeVisible()
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: origem })
   await page.getByRole('button', { name: 'Copiar link' }).click()
   await expect(page.getByText('Link copiado.')).toBeVisible()
@@ -385,21 +395,100 @@ test('jornada operacional real e acessibilidade', async ({ page }, info) => {
   await expect(page.getByText('••••••••', { exact: true })).toBeVisible()
   await page.goto('/relatorios')
   await expect(page).toHaveURL(/\/minha-conta$/)
-  await writeFile(arquivoCliente(), JSON.stringify({ senha: clienteSenha }), { flag: 'wx', mode: 0o600 })
+  await writeFile(arquivoCliente(), JSON.stringify({ senha: clienteSenha, linkPagamento }), { flag: 'wx', mode: 0o600 })
   info.annotations.push({ type: 'axe', description: 'Nenhuma violação serious ou critical nas páginas verificadas.' })
 })
 
+async function conferirPagamentoPix(page: Page) {
+  const harness = process.env.INDICAA2_UI_HARNESS
+  if (!harness || origem !== 'https://localhost:19443') throw new Error('Harness Pix descartável obrigatório.')
+  const dialog = page.getByRole('dialog')
+  await page.getByRole('link', { name: 'Pagamentos de vistoria', exact: true }).click()
+  await page.getByRole('button', { name: 'Novo pagamento' }).click()
+  const opcao = dialog.getByRole('option', { name: new RegExp(indicada) })
+  const id = await opcao.getAttribute('value')
+  if (!id) throw new Error('Vistoria fictícia indisponível.')
+  await dialog.getByLabel('Vistoria', { exact: true }).selectOption(id)
+  await dialog.getByRole('button', { name: 'Salvar' }).click()
+  const pagamento = page.getByRole('row').filter({ hasText: indicada })
+  await expect(pagamento).toContainText(/250,00/)
+  await page.getByRole('link', { name: 'Vistorias', exact: true }).click()
+  const vistoria = page.getByRole('row').filter({ hasText: indicada })
+  await vistoria.getByRole('button', { name: 'Realizar', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Salvar' }).click()
+  await vistoria.getByRole('button', { name: 'Concluir', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Confirmar conclusão da vistoria' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('O pagamento ainda não foi confirmado.')
+  await dialog.getByRole('link', { name: 'Consultar pagamento vinculado' }).click()
+
+  await pagamento.getByRole('button', { name: 'Gerar cobrança Pix' }).click()
+  await dialog.getByRole('button', { name: 'Salvar' }).click()
+  const abrir = dialog.getByRole('link', { name: 'Abrir página de pagamento' })
+  const link = await abrir.getAttribute('href')
+  if (!link || new URL(link).origin !== origem) throw new Error('Link fictício fora do ambiente descartável.')
+  const [publico] = await Promise.all([page.context().waitForEvent('page'), abrir.click()])
+  await publico.bringToFront()
+  await expect(publico.getByText('SIMULAÇÃO — NÃO REALIZE PAGAMENTO', { exact: true })).toBeVisible()
+  await expect(publico.getByRole('status').filter({ hasText: 'Aguardando pagamento' })).toBeVisible()
+  await expect(publico.getByText(/250,00/)).toBeVisible()
+  await expect(publico.getByLabel('Pix copia e cola')).toHaveValue('INDICAA2 DEMO SEM VALOR - NAO PAGUE')
+  await expect(publico.getByRole('img', { name: 'QR Code demonstrativo da vistoria' })).toBeVisible()
+  await publico.setViewportSize({ width: 320, height: 650 })
+  await expect.poll(() => publico.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await publico.setViewportSize({ width: 640, height: 900 })
+  await publico.evaluate(() => { document.documentElement.style.zoom = '2' })
+  await expect.poll(() => publico.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: origem })
+  await publico.getByRole('button', { name: 'Copiar código Pix' }).focus()
+  await publico.keyboard.press('Enter')
+  await expect(publico.getByText('Código copiado.')).toBeVisible()
+  await axe(publico, 'Pagamento Pix demonstrativo')
+
+  const simular = () => promisify(execFile)('pwsh', ['-NoProfile','-File',harness,'-Action','PixReceive','-Disposable'], { timeout: 50_000 })
+  await simular()
+  await expect(publico.getByRole('status').filter({ hasText: 'Pagamento confirmado' })).toBeVisible({ timeout: 20_000 })
+  await expect(publico.getByRole('button', { name: 'Copiar código Pix' })).toHaveCount(0)
+  await simular()
+  await publico.close()
+  await page.keyboard.press('Escape')
+  await page.getByRole('link', { name: 'Vistorias', exact: true }).click()
+  await page.getByRole('link', { name: 'Pagamentos de vistoria', exact: true }).click()
+  await expect(pagamento).toContainText('Confirmado')
+  await page.getByRole('link', { name: 'Vistorias', exact: true }).click()
+  await vistoria.getByRole('button', { name: 'Concluir', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Confirmar conclusão da vistoria' }).click()
+  await expect(vistoria).toContainText('Concluída')
+  await page.getByRole('link', { name: 'Cashback', exact: true }).click()
+  const cashbacks = page.getByRole('row').filter({ hasText: cliente })
+  await expect(cashbacks).toHaveCount(1)
+  await expect(cashbacks).toContainText(/50,00/)
+  await expect(cashbacks).toContainText('Disponível')
+  return link
+}
+
 test('dados fictícios após reiniciar a API', async ({ page }) => {
-  test.skip(process.env.INDICAA2_UI_PHASE !== 'restart')
+  test.skip(process.env.INDICAA2_UI_PHASE !== 'restart' && !reinicioPix)
   const { email, senha } = await admin()
-  await page.goto('/login')
+  // Após o reinício, confirme que o próprio Chromium consegue carregar a SPA.
+  await expect(async () => {
+    const resposta = await page.goto('/login', { waitUntil: 'domcontentloaded', timeout: 3500 })
+    expect(resposta?.status()).toBe(200)
+  }).toPass({ timeout: 12000 })
   await login(page, email, senha)
   await expect(page.getByRole('heading', { name: 'Resumo operacional' })).toBeVisible()
   await conferirMarca(page, 'vertical-fundo-escuro')
   await page.getByRole('link', { name: 'Vistorias', exact: true }).click()
   await expect(page.getByRole('row').filter({ hasText: cliente })).toContainText(/250,00/)
   await page.getByRole('button', { name: 'Sair', exact: true }).click()
-  const { senha: senhaCliente } = JSON.parse(await readFile(arquivoCliente(), 'utf8')) as { senha: string }
+  const { senha: senhaCliente, linkPagamento } = JSON.parse(await readFile(arquivoCliente(), 'utf8')) as { senha: string; linkPagamento?: string }
+  if (reinicioPix) {
+    if (!linkPagamento) throw new Error('Link fictício ausente após reinício.')
+    const publico = await page.context().newPage()
+    await publico.goto(linkPagamento)
+    await expect(publico.getByRole('status').filter({ hasText: 'Pagamento confirmado' })).toBeVisible()
+    await expect(publico.getByRole('button', { name: 'Copiar código Pix' })).toHaveCount(0)
+    await publico.close()
+  }
   await login(page, clienteEmail, senhaCliente)
   await expect(page).toHaveURL(/\/minha-conta$/)
   await conferirMarca(page, 'horizontal-fundo-claro')

@@ -6,7 +6,8 @@ import { ErrorBox } from './components'
 import { money } from './format'
 import type { Registro } from './types'
 
-export default function PagamentoVistoriaForm({ vistorias, done }: { vistorias: Registro[]; done: () => void }) {
+export default function PagamentoVistoriaForm({ vistorias, usuarios = [], done }: { vistorias: Registro[]; usuarios?: Registro[]; done: () => void }) {
+  const nomes = new Map(usuarios.map(usuario => [usuario.id, usuario.nome]))
   const { register, handleSubmit, control } = useForm<{ vistoriaId: string }>({ defaultValues: { vistoriaId: '' } })
   const id = useWatch({ control, name: 'vistoriaId' })
   const selecionada = vistorias.find(v => v.id === id && v.precificacao)
@@ -24,7 +25,7 @@ export default function PagamentoVistoriaForm({ vistorias, done }: { vistorias: 
       <select id="vistoriaPagamento" {...register('vistoriaId', { required: true })}>
         <option value="">Selecione</option>
         {vistorias.map(v => <option key={v.id} value={v.id} disabled={!v.precificacao}>
-          {v.tipoPlanta || v.id}{v.precificacao ? ` — ${money(v.precificacao.valorFinal)}` : ' — legada: indisponível'}
+          {v.tipoPlanta || v.id}{v.usuarioId && nomes.get(v.usuarioId) ? ' — ' + nomes.get(v.usuarioId) : ''}{v.precificacao ? ` — ${money(v.precificacao.valorFinal)}` : ' — legada: indisponível'}
         </option>)}
       </select>
     </div>

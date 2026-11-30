@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Init','Preflight','Build','Migrate','Start','Open','Bootstrap','Status','Stop','Down','Backup','RestoreTest','Smoke','EmailSmoke','UiSmoke','Cleanup')]
+    [ValidateSet('Init','Preflight','Build','Migrate','Start','Open','Bootstrap','Status','Stop','Down','Backup','RestoreTest','Smoke','EmailSmoke','UiSmoke','PixSmoke','PixDemo','PixReceive','PixCleanup','Cleanup')]
     [string]$Action,
     [switch]$Disposable,
     [switch]$TrustCertificate,
@@ -12,13 +12,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$project = if ($Disposable) { 'indicaa2-homologacao-smoke' } else { 'indicaa2-homologacao' }
-$private = Join-Path $root $(if ($Disposable) { '.homologacao-smoke' } else { '.homologacao' })
+$pix = $Action -in 'PixSmoke','PixDemo','PixReceive','PixCleanup'
+if ($pix -and (!$Disposable -or $TrustCertificate)) { throw 'A demonstração Pix exige -Disposable sem confiança de certificado.' }
+$project = if ($pix) { 'indicaa2-pix-smoke' } elseif ($Disposable) { 'indicaa2-homologacao-smoke' } else { 'indicaa2-homologacao' }
+$private = Join-Path $root $(if ($pix) { '.homologacao-pix-smoke' } elseif ($Disposable) { '.homologacao-smoke' } else { '.homologacao' })
 $emptyEnv = Join-Path $private 'compose.env'
 $database = 'indicaa2_homologacao'
 $ownerLabel = "com.docker.compose.project=$project"
 $env:INDICAA2_PRIVATE_DIR = $private
-$env:INDICAA2_HOST_PORT = if ($Disposable) { '18443' } else { '8443' }
+$env:INDICAA2_HOST_PORT = if ($pix) { '19443' } elseif ($Disposable) { '18443' } else { '8443' }
 $origin = "https://localhost:$env:INDICAA2_HOST_PORT"
 
 function Invoke-Docker {
@@ -71,7 +73,7 @@ function Invoke-Docker {
 
 function Invoke-Compose {
     param([string[]]$Arguments, [int]$Timeout = 120, [string]$InputFile, [string]$OutputFile)
-    $overlay = if (Test-Path -LiteralPath (Join-Path $private 'mailpit-enabled')) { @('-f',(Join-Path $root 'compose.email-smoke.yaml')) } else { @() }
+    $overlay = if ($pix) { @('-f',(Join-Path $root 'compose.pix-smoke.yaml')) } elseif (Test-Path -LiteralPath (Join-Path $private 'mailpit-enabled')) { @('-f',(Join-Path $root 'compose.email-smoke.yaml')) } else { @() }
     Invoke-Docker -Arguments (@('compose','--project-name',$project,'--env-file',$emptyEnv,'-f',(Join-Path $root 'compose.yaml')) + $overlay + $Arguments) -Timeout $Timeout -InputFile $InputFile -OutputFile $OutputFile
 }
 
@@ -372,21 +374,25 @@ function Invoke-UiFlow {
     $env:INDICAA2_UI_ORIGIN = $origin
     Push-Location $web
     try {
-        foreach ($phase in 'journey','restart') {
-            if ($phase -eq 'restart') {
+        $phases = if ($pix) { @('pix','pix-restart') } else { @('journey','restart') }
+        foreach ($phase in $phases) {
+            if ($phase -in 'restart','pix-restart') {
                 Invoke-Compose -Arguments @('restart','api') | Out-Null
                 Wait-Ready 200
             }
             $env:INDICAA2_UI_PHASE = $phase
             # A saída do navegador é privada, inclusive em falha de seletor.
-            $runnerOutput = & node $runner test --config playwright.config.ts 2>&1
+            $env:INDICAA2_UI_HARNESS = if ($pix) { $PSCommandPath } else { '' }
+            $filtro = if ($phase -eq 'pix') { @('--grep','jornada operacional real') }
+                elseif ($phase -eq 'pix-restart') { @('--grep','dados fictícios após reiniciar') } else { @() }
+            $runnerOutput = & node $runner test --config playwright.config.ts @filtro 2>&1
             $runnerCode = $LASTEXITCODE
-            $runnerOutput | Where-Object { $_ -is [string] -and $_ -match '^Chromium: (passed|failed|timedOut|interrupted) \(linha [0-9]+\)\.$' }
+            $runnerOutput | Where-Object { $_ -is [string] -and $_ -match '^(Chromium: (passed|failed|timedOut|interrupted) \(linha [0-9]+\)|Chromium rede: (ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|ERR_HTTP2_PROTOCOL_ERROR))\.$' }
             if ($runnerCode) { throw "Playwright falhou na fase $phase. A saída foi omitida para proteger credenciais." }
         }
     } finally {
         Pop-Location
-        Remove-Item Env:INDICAA2_UI_ADMIN_FILE,Env:INDICAA2_UI_PHASE,Env:INDICAA2_UI_OUTPUT_DIR,Env:INDICAA2_UI_ORIGIN -ErrorAction SilentlyContinue
+        Remove-Item Env:INDICAA2_UI_ADMIN_FILE,Env:INDICAA2_UI_PHASE,Env:INDICAA2_UI_OUTPUT_DIR,Env:INDICAA2_UI_ORIGIN,Env:INDICAA2_UI_HARNESS -ErrorAction SilentlyContinue
         $fixtureCliente = Join-Path $private 'cliente-ui.json'
         if (Test-Path -LiteralPath $fixtureCliente -PathType Leaf) {
             Remove-Item -LiteralPath $fixtureCliente -Force
@@ -531,6 +537,44 @@ function Invoke-Smoke {
     } finally { Remove-Disposable }
 }
 
+if ($Action -eq 'PixCleanup') { Remove-Disposable; return }
+if ($Action -eq 'PixReceive') {
+    $marker = Join-Path $private 'disposable-owner'
+    if (!(Test-Path -LiteralPath $marker -PathType Leaf) -or [IO.File]::ReadAllText($marker) -cne $project) {
+        throw 'Demonstração Pix descartável indisponível.'
+    }
+    Assert-Owned
+    Invoke-Compose -Arguments @('exec','-T','--interactive=false','api','dotnet','API.dll','--pix-smoke-receive') -Timeout 40
+    return
+}
+if ($Action -in 'PixSmoke','PixDemo') {
+    Initialize-Private
+    try {
+        $config = Invoke-Compose -Arguments @('config','--format','json') | ConvertFrom-Json
+        if (!$config.networks.private.internal -or $config.services.mysql.ports -or
+            $config.services.api.ports.Count -ne 1 -or $config.services.api.ports[0].host_ip -ne '127.0.0.1' -or
+            $config.networks.loopback.driver_opts.'com.docker.network.bridge.enable_ip_masquerade' -cne 'false' -or
+            $config.services.api.build.target -cne 'pix-smoke' -or !$config.services.api.read_only) {
+            throw 'Isolamento da demonstração inválido.'
+        }
+        if (!$UseBuiltImage) {
+            # A imagem normal continua sendo usada para migrations e bootstrap.
+            Invoke-Docker -Arguments @('compose','--project-name',$project,'--env-file',$emptyEnv,'-f',(Join-Path $root 'compose.yaml'),'build','api') -Timeout 1200 | Out-Null
+            Invoke-Compose -Arguments @('build','api') -Timeout 1200 | Out-Null
+        }
+        Start-Environment
+        Wait-Ready 200
+        Invoke-Bootstrap
+        Assert-Owned
+        if ($Action -eq 'PixDemo') {
+            "SIMULAÇÃO — NÃO REALIZE PAGAMENTO. Acesse $origin. Credenciais fictícias em $private/admin.json."
+            [void](Read-Host 'Pressione Enter quando quiser encerrar e descartar a demonstração')
+        } else {
+            Invoke-UiFlow
+        }
+    } finally { Remove-Disposable }
+    return
+}
 if ($Action -eq 'Open') { Open-Environment; return }
 if ($Action -eq 'Init') { Initialize-Private; return }
 if ($Action -in 'Smoke','EmailSmoke','UiSmoke') { Invoke-Smoke; return }
