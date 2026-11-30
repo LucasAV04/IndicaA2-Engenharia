@@ -469,7 +469,11 @@ async function conferirPagamentoPix(page: Page) {
 test('dados fictícios após reiniciar a API', async ({ page }) => {
   test.skip(process.env.INDICAA2_UI_PHASE !== 'restart' && !reinicioPix)
   const { email, senha } = await admin()
-  await page.goto('/login')
+  // Após o reinício, confirme que o próprio Chromium consegue carregar a SPA.
+  await expect(async () => {
+    const resposta = await page.goto('/login', { waitUntil: 'domcontentloaded', timeout: 3500 })
+    expect(resposta?.status()).toBe(200)
+  }).toPass({ timeout: 12000 })
   await login(page, email, senha)
   await expect(page.getByRole('heading', { name: 'Resumo operacional' })).toBeVisible()
   await conferirMarca(page, 'vertical-fundo-escuro')

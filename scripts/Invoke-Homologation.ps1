@@ -387,7 +387,7 @@ function Invoke-UiFlow {
                 elseif ($phase -eq 'pix-restart') { @('--grep','dados fictícios após reiniciar') } else { @() }
             $runnerOutput = & node $runner test --config playwright.config.ts @filtro 2>&1
             $runnerCode = $LASTEXITCODE
-            $runnerOutput | Where-Object { $_ -is [string] -and $_ -match '^Chromium: (passed|failed|timedOut|interrupted) \(linha [0-9]+\)\.$' }
+            $runnerOutput | Where-Object { $_ -is [string] -and $_ -match '^(Chromium: (passed|failed|timedOut|interrupted) \(linha [0-9]+\)|Chromium rede: (ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_EMPTY_RESPONSE|ERR_NETWORK_CHANGED|ERR_HTTP2_PROTOCOL_ERROR))\.$' }
             if ($runnerCode) { throw "Playwright falhou na fase $phase. A saída foi omitida para proteger credenciais." }
         }
     } finally {
